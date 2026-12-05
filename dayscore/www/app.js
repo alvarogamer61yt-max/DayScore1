@@ -419,7 +419,7 @@
     const lv = level(e && e.score);
     $('#dialog-body').innerHTML = `
       <div class="dlg-head">
-        <h2>${esc(longDate(date))}</h2>
+        <h2>${esc(cap(longDate(date)))}</h2>
         ${e ? `<span class="badge ${lv}" style="background:var(--${lv})">${typeof e.score === 'number' ? e.score : '—'}</span>` : '<span class="badge none">—</span>'}
       </div>
       ${e
@@ -496,7 +496,7 @@
     const cw = (W - pl - pr) / 12, bw = cw * 0.62;
     const top = max != null ? max : Math.max(0, ...values.map(v => v || 0));
     let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">`;
-    s += `<line x1="${pl}" x2="${W - pr}" y1="${H - pb}" y2="${H - pb}" stroke="#e3e0d9"/>`;
+    s += `<line x1="${pl}" x2="${W - pr}" y1="${H - pb}" y2="${H - pb}" stroke="#2a2a4a"/>`;
     values.forEach((v, i) => {
       const x = pl + i * cw + (cw - bw) / 2;
       if (v != null && top > 0) {
@@ -517,7 +517,7 @@
     const y = v => pt + (1 - v / 100) * (H - pt - pb);
     let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Puntuación de cada día del año">`;
     [0, 50, 100].forEach(g => {
-      s += `<line x1="${pl}" x2="${W - pr}" y1="${y(g)}" y2="${y(g)}" stroke="#ece9e3" ${g === 50 ? 'stroke-dasharray="3 3"' : ''}/>`;
+      s += `<line x1="${pl}" x2="${W - pr}" y1="${y(g)}" y2="${y(g)}" stroke="#1e1e36" ${g === 50 ? 'stroke-dasharray="3 3"' : ''}/>`;
       s += `<text x="${pl - 5}" y="${y(g) + 3}" text-anchor="end" font-size="9">${g}</text>`;
     });
     for (let m = 0; m < 12; m++) {
@@ -526,7 +526,7 @@
     }
     const pts = entries.filter(e => typeof e.score === 'number');
     if (pts.length > 1) {
-      s += `<polyline fill="none" stroke="#c9c4ba" stroke-width="1.2" stroke-linejoin="round" points="${pts.map(e => `${x(e.date).toFixed(1)},${y(e.score).toFixed(1)}`).join(' ')}"/>`;
+      s += `<polyline fill="none" stroke="#4b4d80" stroke-width="1.2" stroke-linejoin="round" points="${pts.map(e => `${x(e.date).toFixed(1)},${y(e.score).toFixed(1)}`).join(' ')}"/>`;
     }
     pts.forEach(e => {
       s += `<circle cx="${x(e.date).toFixed(1)}" cy="${y(e.score).toFixed(1)}" r="2.6" fill="${levelColor(e.score)}"><title>${esc(shortDate(e.date))}: ${e.score}</title></circle>`;
@@ -645,7 +645,7 @@
         e.money ? `<span class="chip">${fmtEur(e.money)}</span>` : ''
       ].join('');
       return `<article class="card day-item">
-        <header><span class="d">${esc(longDate(e.date))}</span><span class="badge ${lv}" style="background:var(--${lv})">${typeof e.score === 'number' ? e.score : '—'}</span></header>
+        <header><span class="d">${esc(cap(longDate(e.date)))}</span><span class="badge ${lv}" style="background:var(--${lv})">${typeof e.score === 'number' ? e.score : '—'}</span></header>
         ${e.text ? `<p class="text">${esc(e.text)}</p>` : '<p class="text empty-text">Sin texto</p>'}
         ${chips ? `<div class="chips">${chips}</div>` : ''}
         <footer><button type="button" class="link-btn" data-edit-day="${e.date}">Editar</button></footer>

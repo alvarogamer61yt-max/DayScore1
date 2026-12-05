@@ -1,6 +1,6 @@
 /* ===== DayScore — estilos ===== */
 :root {
-  color-scheme: light;
+  color-scheme: dark;
   --bg: #07070f;
   --card: #11111f;
   --ink: #eef0ff;
@@ -12,20 +12,20 @@
   --danger: #ff3d7f;
   --radius: 18px;
   --radius-sm: 12px;
-  --shadow: 0 1px 2px rgba(31, 35, 40, .04), 0 6px 24px rgba(31, 35, 40, .05);
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 24px rgba(0, 0, 0, .4);
 
   /* Escala de puntuación */
-  --l0: #ff2e63; /* 0-19 rojo neón */
---l1: #ff8a00; /* 20-39 naranja */
---l2: #ffe600; /* 40-59 amarillo */
---l3: #7dff5a; /* 60-79 verde lima */
---l4: #00e676; /* 80-89 verde intenso */
---l5: #00f0ff; /* 90-100 turquesa neón */
+  --l0: #ff2e63; /* 0-19 rojo */
+  --l1: #ff8a00; /* 20-39 naranja */
+  --l2: #ffe600; /* 40-59 amarillo */
+  --l3: #7dff5a; /* 60-79 verde */
+  --l4: #00e676; /* 80-89 verde intenso */
+  --l5: #00f0ff; /* 90-100 turquesa */
   --none: #1e1e36;
 
   --sport: #00b3ff;
---reading: #d14bff;
---money: #ffd60a;
+  --reading: #d14bff;
+  --money: #ffd60a;
 
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
   --serif: ui-serif, "New York", Georgia, "Times New Roman", serif;
@@ -113,7 +113,7 @@ main { max-width: 1040px; margin: 0 auto; padding: 8px 16px 0; }
 .btn:hover { background: var(--soft); }
 .btn:active { transform: scale(.98); }
 .btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); width: 100%; min-height: 52px; font-size: 1rem; }
-.btn.primary:hover { background: #33383e; }
+.btn.primary:hover { background: #d8dcff; }
 .icon-btn {
   width: 40px; height: 40px; flex: none; border-radius: 50%; border: 1px solid var(--line);
   background: var(--card); font-size: 1.4rem; line-height: 1; cursor: pointer; color: var(--ink);
@@ -216,17 +216,17 @@ textarea:focus, .suffix-input:focus-within { outline: none; border-color: var(--
 .day:hover:not(:disabled) { transform: scale(1.12); }
 .day:disabled { opacity: .45; cursor: default; }
 .day.today { box-shadow: 0 0 0 2px var(--ink); }
-.day.l0, .day.l1, .day.l3, .day.l4, .day.l5 { color: #fff; }
-.day.l2 { color: #5a4300; }
+.day.l0, .day.l1, .day.l3, .day.l4, .day.l5 { color: #07070f; }
+.day.l2 { color: #07070f; }
 .l0 { background: var(--l0); } .l1 { background: var(--l1); } .l2 { background: var(--l2); }
 .l3 { background: var(--l3); } .l4 { background: var(--l4); } .l5 { background: var(--l5); }
 
 /* ===== Badge de puntuación ===== */
 .badge {
   display: inline-flex; align-items: center; justify-content: center; min-width: 44px; height: 30px; padding: 0 10px;
-  border-radius: 999px; font-weight: 700; font-size: .95rem; color: #fff; font-variant-numeric: tabular-nums;
+  border-radius: 999px; font-weight: 700; font-size: .95rem; color: #07070f; font-variant-numeric: tabular-nums;
 }
-.badge.l2 { color: #5a4300; }
+.badge.l2 { color: #07070f; }
 .badge.none { background: var(--none); color: var(--muted); }
 
 /* ===== Estadísticas ===== */
@@ -262,7 +262,7 @@ textarea:focus, .suffix-input:focus-within { outline: none; border-color: var(--
 .day-list { display: grid; gap: 12px; }
 .day-item { padding: 18px 20px; }
 .day-item header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.day-item .d { font-weight: 600; text-transform: capitalize; }
+.day-item .d { font-weight: 600; }
 .day-item .text { margin: 10px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--serif); font-size: 1.02rem; line-height: 1.6; }
 .day-item .text.empty-text { color: var(--muted); font-family: var(--font); font-size: .88rem; font-style: italic; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
@@ -279,24 +279,57 @@ textarea:focus, .suffix-input:focus-within { outline: none; border-color: var(--
   border: 0; border-radius: 22px; padding: 0; width: min(460px, calc(100vw - 32px));
   max-height: calc(100vh - 64px); box-shadow: 0 20px 60px rgba(0,0,0,.2); color: var(--ink);
 }
-.dialog::backdrop { background: rgba(31, 35, 40, .35); }
+.dialog::backdrop { background: rgba(0, 0, 0, .6); }
 #dialog-body { padding: 22px; }
 .dlg-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.dlg-head h2 { font-family: var(--serif); font-weight: 500; font-size: 1.3rem; text-transform: capitalize; }
+.dlg-head h2 { font-family: var(--serif); font-weight: 500; font-size: 1.3rem; }
 .dlg-text { margin: 14px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--serif); line-height: 1.6; max-height: 40vh; overflow: auto; }
 .dlg-counters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 16px; }
 .dlg-actions { display: flex; gap: 10px; margin-top: 20px; }
 .dlg-actions .btn { flex: 1; }
-.dlg-actions .btn.dark { background: var(--ink); color: #fff; border-color: var(--ink); }
+.dlg-actions .btn.dark { background: var(--ink); color: #07070f; border-color: var(--ink); }
 
 /* ===== Toast ===== */
 .toast {
   position: fixed; left: 50%; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 16px); z-index: 50;
   transform: translate(-50%, 12px); opacity: 0; pointer-events: none;
-  background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 999px; font-size: .9rem; font-weight: 550;
+  background: var(--ink); color: #07070f; padding: 10px 18px; border-radius: 999px; font-size: .9rem; font-weight: 550;
   transition: opacity .2s, transform .2s; white-space: nowrap;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 @media (min-width: 760px) { .toast { bottom: 28px; } }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ===== Efecto neón ===== */
+h1 { color: #fff; text-shadow: 0 0 22px rgba(0, 240, 255, .35); }
+.card, .month { border: 1px solid var(--line); box-shadow: 0 8px 30px rgba(0, 0, 0, .55); }
+.dialog { background: var(--card); border: 1px solid var(--line); }
+
+.btn.primary, .dlg-actions .btn.dark {
+  background: linear-gradient(90deg, #ff2bd6, #00f0ff);
+  color: #07070f; border: 0;
+  box-shadow: 0 0 18px rgba(255, 43, 214, .45), 0 0 30px rgba(0, 240, 255, .3);
+}
+.btn.primary:hover { background: linear-gradient(90deg, #ff2bd6, #00f0ff); filter: brightness(1.12); }
+
+#score-value { text-shadow: 0 0 20px var(--score-color); }
+input[type="range"]::-webkit-slider-thumb { background: #07070f; box-shadow: 0 0 14px var(--score-color, var(--accent)); }
+input[type="range"]::-moz-range-thumb { background: #07070f; box-shadow: 0 0 14px var(--score-color, var(--accent)); }
+
+textarea:focus, .suffix-input:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(0, 240, 255, .2), 0 0 16px rgba(0, 240, 255, .35);
+}
+.tabs a.active { text-shadow: 0 0 10px rgba(0, 240, 255, .7); }
+.tabs a.active svg { filter: drop-shadow(0 0 6px rgba(0, 240, 255, .7)); }
+
+/* Días del calendario: brillo de su color */
+.day.l0 { box-shadow: 0 0 8px var(--l0); }
+.day.l1 { box-shadow: 0 0 8px var(--l1); }
+.day.l2 { box-shadow: 0 0 8px var(--l2); }
+.day.l3 { box-shadow: 0 0 8px var(--l3); }
+.day.l4 { box-shadow: 0 0 8px var(--l4); }
+.day.l5 { box-shadow: 0 0 8px var(--l5); }
+.day.today { outline: 2px solid #fff; outline-offset: 1px; }
+.dlg-counters .mini .v { font-size: 1.05rem; white-space: nowrap; }
