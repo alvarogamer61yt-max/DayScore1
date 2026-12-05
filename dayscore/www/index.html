@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f5f2">
+  <meta name="description" content="DayScore: tu diario personal. Puntúa tu día, escribe lo que ha pasado y lleva tus horas de deporte, lectura y dinero ganado.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="DayScore">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>DayScore</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="icons/icon-192.png" alt="" width="28" height="28">
+      <span>DayScore</span>
+    </div>
+    <nav class="tabs" aria-label="Secciones">
+      <a href="#inicio" data-view="inicio">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        <span>Inicio</span>
+      </a>
+      <a href="#calendario" data-view="calendario">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>
+        <span>Calendario</span>
+      </a>
+      <a href="#estadisticas" data-view="estadisticas">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+        <span>Estadísticas</span>
+      </a>
+      <a href="#mi-ano" data-view="mi-ano">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>
+        <span>Mi año</span>
+      </a>
+    </nav>
+  </header>
+
+  <main>
+    <!-- ================= INICIO ================= -->
+    <section id="view-inicio" class="view" hidden>
+      <div class="home-grid">
+        <form id="day-form" class="card entry" novalidate>
+          <div class="date-row">
+            <button type="button" class="icon-btn" id="prev-day" aria-label="Día anterior">‹</button>
+            <div class="date-center">
+              <h1 id="date-title">—</h1>
+              <div class="date-meta">
+                <span id="entry-status" class="status"></span>
+                <button type="button" class="link-btn" id="go-today" hidden>Ir a hoy</button>
+                <span class="picker-wrap">
+                  <button type="button" class="link-btn" id="pick-date">Elegir fecha</button>
+                  <input type="date" id="date-picker" tabindex="-1" aria-label="Elegir fecha">
+                </span>
+              </div>
+            </div>
+            <button type="button" class="icon-btn" id="next-day" aria-label="Día siguiente">›</button>
+          </div>
+
+          <div class="score-block">
+            <label for="score" class="label">¿Cómo ha sido tu día?</label>
+            <div class="score-display">
+              <output id="score-value" for="score">50</output><span class="score-max">/100</span>
+            </div>
+            <input type="range" id="score" min="0" max="100" step="1" value="50" aria-describedby="score-value">
+            <div class="range-ends"><span>0</span><span>100</span></div>
+          </div>
+
+          <label for="text" class="label">Diario <span class="opt">opcional</span></label>
+          <textarea id="text" rows="5" placeholder="¿Qué ha pasado hoy?"></textarea>
+
+          <div class="counters">
+            <div class="field">
+              <label for="sport" class="label">Deporte</label>
+              <div class="suffix-input"><input id="sport" type="text" inputmode="decimal" placeholder="0" autocomplete="off"><span>h</span></div>
+            </div>
+            <div class="field">
+              <label for="reading" class="label">Lectura</label>
+              <div class="suffix-input"><input id="reading" type="text" inputmode="decimal" placeholder="0" autocomplete="off"><span>h</span></div>
+            </div>
+            <div class="field">
+              <label for="money" class="label">Dinero</label>
+              <div class="suffix-input"><input id="money" type="text" inputmode="decimal" placeholder="0" autocomplete="off"><span>€</span></div>
+            </div>
+          </div>
+          <p id="form-error" class="form-error" role="alert"></p>
+
+          <button type="submit" class="btn primary" id="save-btn">Guardar día</button>
+          <button type="button" class="link-btn danger" id="delete-btn" hidden>Eliminar este registro</button>
+        </form>
+
+        <aside class="card summary">
+          <h2 id="summary-title">Tu año</h2>
+          <div id="home-summary" class="mini-stats"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ================= CALENDARIO ================= -->
+    <section id="view-calendario" class="view" hidden>
+      <div class="view-head">
+        <h1>Calendario</h1>
+        <div class="yearnav" data-yearnav></div>
+      </div>
+      <div class="legend" id="legend"></div>
+      <div id="calendar" class="calendar"></div>
+    </section>
+
+    <!-- ================= ESTADÍSTICAS ================= -->
+    <section id="view-estadisticas" class="view" hidden>
+      <div class="view-head">
+        <h1>Estadísticas</h1>
+        <div class="yearnav" data-yearnav></div>
+      </div>
+      <div id="stats"></div>
+    </section>
+
+    <!-- ================= MI AÑO ================= -->
+    <section id="view-mi-ano" class="view" hidden>
+      <div class="view-head">
+        <h1>Mi año</h1>
+        <div class="yearnav" data-yearnav></div>
+      </div>
+      <div id="year-summary"></div>
+      <div id="year-compare"></div>
+      <h2 class="section-title">Mis días</h2>
+      <div id="year-list" class="day-list"></div>
+
+      <div class="card backup">
+        <h2>Copia de seguridad</h2>
+        <p class="muted">Tus datos solo se guardan en este dispositivo. Exporta una copia de vez en cuando y guárdala en un lugar seguro.</p>
+        <div class="backup-actions">
+          <button type="button" class="btn" id="export-btn">Exportar datos (JSON)</button>
+          <label class="btn">
+            Importar copia
+            <input type="file" id="import-input" accept="application/json,.json" hidden>
+          </label>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="day-dialog" class="dialog">
+    <div id="dialog-body"></div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
