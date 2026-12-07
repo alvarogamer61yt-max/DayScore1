@@ -333,3 +333,12 @@ textarea:focus, .suffix-input:focus-within {
 .day.l5 { box-shadow: 0 0 8px var(--l5); }
 .day.today { outline: 2px solid #fff; outline-offset: 1px; }
 .dlg-counters .mini .v { font-size: 1.05rem; white-space: nowrap; }
+/* ===== Fondo con luces neón ===== */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(60% 50% at 10% 0%, rgba(255, 43, 214, .30), transparent 70%),
+    radial-gradient(55% 45% at 100% 25%, rgba(0, 240, 255, .22), transparent 70%),
+    radial-gradient(70% 50% at 50% 100%, rgba(120, 60, 255, .28), transparent 70%);
+}
+.topbar { background: rgba(7, 7, 15, .6); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
