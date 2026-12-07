@@ -67,8 +67,10 @@
      así es fácil cambiarlo en el futuro (p. ej. por un plugin nativo).
      ========================================================= */
   const STORAGE_KEY = 'dayscore.data.v1';
+  const GOALS_KEY = 'dayscore.goals.v1';
   const Store = {
     days: {},
+    goals: {}, // objetivos anuales: { "2026": { sport: 100, reading: 50, ... } }
     load() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
@@ -79,6 +81,31 @@
       } catch (e) {
         console.error('No se pudieron leer los datos', e);
       }
+      try {
+        const rawG = localStorage.getItem(GOALS_KEY);
+        if (rawG) {
+          const g = JSON.parse(rawG);
+          if (g && g.goals && typeof g.goals === 'object') this.goals = g.goals;
+        }
+      } catch (e) {
+        console.error('No se pudieron leer las misiones', e);
+      }
+    },
+    persistGoals() {
+      localStorage.setItem(GOALS_KEY, JSON.stringify({ version: 1, goals: this.goals }));
+    },
+    goalsFor(year) { return this.goals[year] || {}; },
+    setGoal(year, key, value) {
+      const prev = JSON.stringify(this.goals);
+      const g = { ...(this.goals[year] || {}) };
+      if (value == null) delete g[key]; else g[key] = value;
+      if (Object.keys(g).length) this.goals[year] = g; else delete this.goals[year];
+      try { this.persistGoals(); } catch (e) { this.goals = JSON.parse(prev); throw e; }
+    },
+    replaceGoals(goals) {
+      const prev = this.goals;
+      this.goals = goals;
+      try { this.persistGoals(); } catch (e) { this.goals = prev; throw e; }
     },
     persist() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, days: this.days }));
@@ -185,6 +212,24 @@
     return { year, start, end, ref, isCurrent, all, total, week, weekStart: ws, weekEnd: we, month, refMonth, months, best, worst, bestMonth, worstMonth, weeks, elapsedDays };
   }
 
+  // Racha: días seguidos con registro. Si hoy aún no has apuntado, la racha sigue viva hasta que acabe el día.
+  function computeStreaks() {
+    const keys = Object.keys(Store.days).filter(isValidYmd).sort();
+    let best = 0, run = 0, prev = null;
+    for (const k of keys) {
+      const i = dayIndex(k);
+      run = (prev !== null && i - prev === 1) ? run + 1 : 1;
+      if (run > best) best = run;
+      prev = i;
+    }
+    const t = todayStr();
+    const doneToday = !!Store.days[t];
+    let d = doneToday ? t : addDays(t, -1), current = 0;
+    while (Store.days[d]) { current++; d = addDays(d, -1); }
+    return { current, best, doneToday };
+  }
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
   /* =========================================================
      Estado de la interfaz
      ========================================================= */
@@ -208,7 +253,7 @@
   /* =========================================================
      Navegación
      ========================================================= */
-  const VIEWS = ['inicio', 'calendario', 'estadisticas', 'mi-ano'];
+  const VIEWS = ['inicio', 'calendario', 'estadisticas', 'misiones', 'mi-ano'];
   function route() {
     const v = location.hash.replace('#', '');
     state.view = VIEWS.includes(v) ? v : 'inicio';
@@ -221,6 +266,7 @@
     if (state.view === 'inicio') renderHomeSummary();
     if (state.view === 'calendario') renderCalendar();
     if (state.view === 'estadisticas') renderStats();
+    if (state.view === 'misiones') renderMissions();
     if (state.view === 'mi-ano') renderMyYear();
     renderYearNavs();
   }
@@ -402,7 +448,11 @@
     const y = currentYear();
     const st = computeYear(y);
     $('#summary-title').textContent = `Resumen de ${y}`;
+    const sk = computeStreaks();
+    const streakNote = sk.current === 0 ? 'Registra hoy para empezar' : (sk.doneToday ? 'seguidos' : 'Registra hoy para no perderla');
     $('#home-summary').innerHTML =
+      miniStat('🔥 Racha actual', plural(sk.current, 'día', 'días'), streakNote) +
+      miniStat('Mejor racha', plural(sk.best, 'día', 'días'), 'récord personal') +
       miniStat('Media anual', fmtAvg(st.total.avg), st.total.scored ? `${st.total.scored} días puntuados` : 'Aún sin datos') +
       miniStat('Días registrados', st.total.count, `de ${st.elapsedDays} transcurridos`) +
       miniStat('Deporte', fmtH(st.total.sport)) +
@@ -441,6 +491,13 @@
     if (e.target === dialog || e.target.closest('[data-close]')) closeDialog();
     const ed = e.target.closest('[data-edit]');
     if (ed) { closeDialog(); editDay(ed.dataset.edit); }
+    const wk = e.target.closest('[data-week]');
+    if (wk && shareState) openShare(shareState.kind, Number(wk.dataset.week), false);
+    if (e.target.closest('[data-download]')) downloadShare();
+    if (e.target.closest('[data-share-go]')) nativeShare();
+  });
+  dialog.addEventListener('close', () => {
+    if (shareState) { URL.revokeObjectURL(shareState.url); shareState = null; }
   });
 
   function editDay(date) {
@@ -558,7 +615,8 @@
           ${miniStat('Media semanal', fmt(st.total[key] / st.weeks), 'por semana del año')}
         </div>
         <div class="chart-box"><div class="chart-title">Evolución mensual</div>
-        ${has ? barChart(st.months.map(m => m.count ? m[key] : null), { color: cssVar(colorVar), fmt, label: `${title} por mes` }) : emptyChart}</div>
+        ${has ? barChart(st.months.map(m => m.count ? m[key] : null), { color: cssVar(colorVar), fmt, label: `${title} por mes` }) : emptyChart}
+        <button type="button" class="btn share-btn" data-share="${key}">Compartir mi semana</button></div>
       </section>`;
 
     $('#stats').innerHTML = `
@@ -658,10 +716,288 @@
   });
 
   /* =========================================================
+     MISIONES (objetivos anuales)
+     ========================================================= */
+  const MISSIONS = [
+    { key: 'sport',   title: 'Deporte',          unit: 'h',    color: '--sport',   get: t => t.sport,        fmt: fmtH,                          max: 8784, per: 'h' },
+    { key: 'reading', title: 'Lectura',          unit: 'h',    color: '--reading', get: t => t.reading,      fmt: fmtH,                          max: 8784, per: 'h' },
+    { key: 'money',   title: 'Dinero ganado',    unit: '€',    color: '--money',   get: t => t.money,        fmt: fmtEur,                        max: 1e9,  per: '€' },
+    { key: 'days',    title: 'Días registrados', unit: 'días', color: '--accent',  get: t => t.count,        fmt: v => plural(v, 'día', 'días'), max: 366,  per: 'días' },
+    { key: 'avg',     title: 'Puntuación media', unit: 'pts',  color: '--l4',      get: t => t.avg == null ? 0 : t.avg, fmt: v => nf1.format(v), max: 100,  per: null }
+  ];
+
+  function renderMissions() {
+    const st = computeYear(state.year);
+    const goals = Store.goalsFor(state.year);
+    const daysLeft = st.isCurrent ? diffDays(st.ref, st.end) + 1 : 0; // incluye hoy
+    const done = [];
+    const html = MISSIONS.map(m => {
+      const target = goals[m.key];
+      const value = m.get(st.total);
+      let progress = '', note = '', isDone = false;
+      if (target) {
+        const pct = Math.min(100, (value / target) * 100);
+        isDone = value >= target;
+        if (isDone) done.push(m.key);
+        if (isDone) note = m.key === 'avg' && st.isCurrent ? 'Ahora mismo la superas. La media puede cambiar hasta final de año.' : '¡Misión conseguida!';
+        else if (!st.isCurrent) note = 'No se alcanzó este año.';
+        else if (m.key === 'avg') note = st.total.scored ? `Te faltan ${nf1.format(target - value)} puntos de media.` : 'Aún no hay días puntuados.';
+        else if (daysLeft > 0) {
+          const perWeek = (target - value) / (daysLeft / 7);
+          note = m.key === 'days' && perWeek > 7
+            ? 'Ya no es posible llegar a este objetivo este año.'
+            : `Necesitas unas ${nf1.format(perWeek)} ${m.per} por semana hasta fin de año.`;
+        }
+        progress = `
+          <div class="bar"><span style="width:${pct.toFixed(1)}%"></span></div>
+          <div class="mission-nums"><strong>${esc(m.fmt(value))}</strong><span>de ${esc(m.fmt(target))}</span><span class="pct">${Math.floor(pct)}%</span></div>`;
+      } else {
+        note = 'Pon un objetivo para activar esta misión.';
+      }
+      return `<article class="card mission ${isDone ? 'done' : ''}" style="--mc: var(${m.color})">
+        <header><h2><i></i>${m.title}</h2>${isDone ? '<span class="mission-check">✓ Conseguida</span>' : ''}</header>
+        ${progress}
+        <p class="mission-note">${note}</p>
+        <label class="mission-edit"><span>Objetivo de ${st.year}</span>
+          <div class="suffix-input"><input type="text" inputmode="decimal" autocomplete="off" data-goal="${m.key}" value="${target ? toField(target) : ''}" placeholder="Sin objetivo"><span>${m.unit}</span></div>
+        </label>
+      </article>`;
+    }).join('');
+    const active = MISSIONS.filter(m => goals[m.key]).length;
+    $('#missions-summary').textContent = active
+      ? `${done.length} de ${active} ${active === 1 ? 'misión conseguida' : 'misiones conseguidas'} en ${st.year}`
+      : `Aún no tienes misiones en ${st.year}. Escribe un objetivo en cualquiera de ellas.`;
+    $('#missions').innerHTML = html;
+  }
+
+  $('#missions').addEventListener('change', e => {
+    const input = e.target.closest('[data-goal]');
+    if (!input) return;
+    const m = MISSIONS.find(x => x.key === input.dataset.goal);
+    const raw = input.value.trim();
+    try {
+      if (raw === '') {
+        Store.setGoal(state.year, m.key, null);
+        toast('Misión quitada');
+      } else {
+        const v = parseNum(raw);
+        const max = m.key === 'days' ? (isLeap(state.year) ? 366 : 365) : m.max;
+        if (Number.isNaN(v) || v <= 0) { toast('Escribe un número mayor que 0'); renderMissions(); return; }
+        if (v > max) { toast(`El máximo es ${nf1.format(max)} ${m.unit}`); renderMissions(); return; }
+        Store.setGoal(state.year, m.key, round2(v));
+        toast('Misión guardada ✓');
+      }
+    } catch { toast('No se ha podido guardar'); }
+    renderMissions();
+  });
+
+  /* =========================================================
+     IMAGEN PARA HISTORIAS (deporte y lectura por separado)
+     ========================================================= */
+  const SHARE = {
+    sport:   { name: 'deporte', word: 'DEPORTE', unit: 'horas de deporte',  a: '#00b3ff', b: '#00f0ff', glow: '0,179,255',  glow2: '255,43,214' },
+    reading: { name: 'lectura', word: 'LECTURA', unit: 'horas de lectura', a: '#d14bff', b: '#ff2bd6', glow: '209,75,255', glow2: '0,240,255' }
+  };
+  const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif';
+  let shareState = null;
+
+  function rrect(ctx, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  // Devuelve un canvas 1080x1920 con la semana de la fecha de referencia, o null si no hay horas.
+  function buildShareCard(kind, st, back = 0) {
+    const cfg = SHARE[kind];
+    const mon = mondayOf(addDays(st.ref, -7 * back));
+    const vals = Array.from({ length: 7 }, (_, i) => {
+      const d = addDays(mon, i);
+      const e = Store.get(d);
+      return { date: d, v: e ? num(e[kind]) : 0 };
+    });
+    const total = round2(vals.reduce((s, x) => s + x.v, 0));
+    if (total <= 0) return null;
+    const prevTotal = round2(Array.from({ length: 7 }, (_, i) => {
+      const e = Store.get(addDays(mon, i - 7));
+      return e ? num(e[kind]) : 0;
+    }).reduce((s, v) => s + v, 0));
+    const active = vals.filter(x => x.v > 0).length;
+    const sun = addDays(mon, 6);
+    const short = s => { const d = parseYmd(s); return `${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}`; };
+    const range = `${short(mon)} – ${short(sun)} ${sun.slice(0, 4)}`;
+
+    const W = 1080, H = 1920;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d');
+
+    // Fondo
+    ctx.fillStyle = '#07070f';
+    ctx.fillRect(0, 0, W, H);
+    const glow = (x, y, r, rgb, a) => {
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, `rgba(${rgb},${a})`);
+      g.addColorStop(1, `rgba(${rgb},0)`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+    };
+    glow(W * 0.1, H * 0.08, 1000, cfg.glow, 0.38);
+    glow(W * 0.95, H * 0.86, 1100, cfg.glow2, 0.26);
+
+    // Panel central (zona segura de historias: 250 px arriba y abajo)
+    rrect(ctx, 60, 240, 960, 1440, 56);
+    ctx.fillStyle = 'rgba(17,17,31,.78)';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255,255,255,.10)';
+    ctx.stroke();
+
+    ctx.textBaseline = 'alphabetic';
+    const text = (s, x, y, font, color, align = 'center') => {
+      ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align; ctx.fillText(s, x, y);
+    };
+
+    text('DAYSCORE', 120, 330, `700 38px ${FONT}`, '#9a9cc8', 'left');
+    text('MI SEMANA DE', 540, 450, `600 44px ${FONT}`, '#9a9cc8');
+
+    // Título con degradado
+    const tg = ctx.createLinearGradient(200, 0, 880, 0);
+    tg.addColorStop(0, cfg.a); tg.addColorStop(1, cfg.b);
+    ctx.shadowColor = cfg.a; ctx.shadowBlur = 30;
+    text(cfg.word, 540, 580, `800 150px ${FONT}`, tg);
+    ctx.shadowBlur = 0;
+
+    text(range, 540, 655, `500 42px ${FONT}`, '#eef0ff');
+
+    // Número grande
+    const big = nf2.format(total);
+    let size = 330;
+    ctx.font = `800 ${size}px ${FONT}`;
+    while (ctx.measureText(big).width > 820 && size > 120) { size -= 10; ctx.font = `800 ${size}px ${FONT}`; }
+    ctx.shadowColor = cfg.a; ctx.shadowBlur = 60;
+    text(big, 540, 950, `800 ${size}px ${FONT}`, '#ffffff');
+    ctx.shadowBlur = 0;
+    text(cfg.unit, 540, 1080, `600 50px ${FONT}`, '#9a9cc8');
+
+    // Comparación con la semana anterior
+    if (prevTotal > 0) {
+      const diff = round2(total - prevTotal);
+      if (diff === 0) text('Igual que la semana pasada', 540, 1140, `600 38px ${FONT}`, '#9a9cc8');
+      else text(`${diff > 0 ? '▲' : '▼'} ${nf2.format(Math.abs(diff))} h ${diff > 0 ? 'más' : 'menos'} que la semana pasada`, 540, 1140, `600 38px ${FONT}`, diff > 0 ? '#7dff5a' : '#ff8a00');
+    }
+
+    // Barras lunes a domingo
+    const baseY = 1455, maxH = 205, x0 = 140, areaW = 800, bw = 84;
+    const gap = (areaW - 7 * bw) / 6;
+    const maxV = Math.max(...vals.map(x => x.v));
+    vals.forEach((x, i) => {
+      const bx = x0 + i * (bw + gap);
+      const h = x.v > 0 ? Math.max(14, (x.v / maxV) * maxH) : 8;
+      if (x.v > 0) {
+        const g = ctx.createLinearGradient(0, baseY - h, 0, baseY);
+        g.addColorStop(0, cfg.b); g.addColorStop(1, cfg.a);
+        ctx.fillStyle = g;
+        ctx.shadowColor = cfg.a; ctx.shadowBlur = 24;
+      } else {
+        ctx.fillStyle = '#2a2a4a';
+      }
+      rrect(ctx, bx, baseY - h, bw, h, 18);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      if (x.v > 0) text(nf2.format(x.v), bx + bw / 2, baseY - h - 16, `700 30px ${FONT}`, '#eef0ff');
+      text(WEEKDAYS[i], bx + bw / 2, baseY + 54, `600 34px ${FONT}`, '#9a9cc8');
+    });
+
+    text(`${active} de 7 días activos`, 540, 1585, `600 42px ${FONT}`, '#eef0ff');
+
+    // Misión anual (si existe)
+    const goal = Store.goalsFor(st.year)[kind];
+    if (goal) {
+      const value = st.total[kind];
+      const pct = Math.min(1, value / goal);
+      text(`Misión ${st.year}: ${nf2.format(value)} de ${nf2.format(goal)} h`, 540, 1632, `600 36px ${FONT}`, '#9a9cc8');
+      rrect(ctx, 140, 1646, 800, 18, 9);
+      ctx.fillStyle = '#2a2a4a'; ctx.fill();
+      if (pct > 0) {
+        const g = ctx.createLinearGradient(140, 0, 940, 0);
+        g.addColorStop(0, cfg.a); g.addColorStop(1, cfg.b);
+        ctx.fillStyle = g;
+        ctx.shadowColor = cfg.a; ctx.shadowBlur = 16;
+        rrect(ctx, 140, 1646, Math.max(18, 800 * pct), 18, 9);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+    }
+    return { canvas: cv, name: `dayscore-${cfg.name}-${mon}.png` };
+  }
+
+  function openShare(kind, back = 0, auto = true) {
+    const st = computeYear(state.year);
+    let card = buildShareCard(kind, st, back);
+    // Si esta semana aún no tiene horas pero la anterior sí, enseña la anterior.
+    if (!card && back === 0 && auto) { card = buildShareCard(kind, st, 1); if (card) back = 1; }
+    if (!card) { toast(`No hay horas de ${SHARE[kind].name} registradas en esa semana`); return; }
+    const thisLabel = st.isCurrent ? 'Esta semana' : 'Última semana';
+    card.canvas.toBlob(blob => {
+      if (!blob) { toast('No se ha podido crear la imagen'); return; }
+      if (shareState) URL.revokeObjectURL(shareState.url);
+      const file = new File([blob], card.name, { type: 'image/png' });
+      shareState = { kind, back, file, url: URL.createObjectURL(blob) };
+      const canShare = !!(navigator.canShare && navigator.canShare({ files: [file] }));
+      $('#dialog-body').innerHTML = `
+        <div class="dlg-head"><h2>Tu semana de ${SHARE[kind].name}</h2></div>
+        <div class="seg">
+          <button type="button" class="${back === 0 ? 'on' : ''}" data-week="0">${thisLabel}</button>
+          <button type="button" class="${back === 1 ? 'on' : ''}" data-week="1">Semana anterior</button>
+        </div>
+        <img class="share-preview" src="${shareState.url}" alt="Vista previa de la imagen para historias">
+        <p class="muted share-note">Formato historia (1080 × 1920). Pulsa Compartir y elige Instagram, o descárgala.</p>
+        <div class="dlg-actions">
+          <button type="button" class="btn" data-close>Cerrar</button>
+          <button type="button" class="btn ${canShare ? '' : 'dark'}" data-download>Descargar</button>
+          ${canShare ? '<button type="button" class="btn dark" data-share-go>Compartir</button>' : ''}
+        </div>`;
+      if (!dialog.open) { if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open', ''); }
+    }, 'image/png');
+  }
+
+  function downloadShare() {
+    if (!shareState) return;
+    const a = document.createElement('a');
+    a.href = shareState.url;
+    a.download = shareState.file.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    toast('Imagen descargada ✓');
+  }
+
+  async function nativeShare() {
+    if (!shareState) return;
+    try {
+      await navigator.share({ files: [shareState.file], title: 'Mi semana en DayScore' });
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      downloadShare();
+    }
+  }
+
+  $('#stats').addEventListener('click', e => {
+    const b = e.target.closest('[data-share]');
+    if (b) openShare(b.dataset.share);
+  });
+
+  /* =========================================================
      Exportar / importar copia de seguridad
      ========================================================= */
   $('#export-btn').addEventListener('click', () => {
-    const payload = { app: 'DayScore', version: 1, exportedAt: new Date().toISOString(), days: Store.days };
+    const payload = { app: 'DayScore', version: 1, exportedAt: new Date().toISOString(), days: Store.days, goals: Store.goals };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -701,17 +1037,35 @@
     return out;
   }
 
+  function validateGoals(src) {
+    const out = {};
+    if (!src || typeof src !== 'object') return out;
+    for (const [y, g] of Object.entries(src)) {
+      if (!/^\d{4}$/.test(y) || !g || typeof g !== 'object') continue;
+      const o = {};
+      for (const m of MISSIONS) {
+        const v = Number(g[m.key]);
+        if (Number.isFinite(v) && v > 0) o[m.key] = round2(Math.min(v, m.max));
+      }
+      if (Object.keys(o).length) out[y] = o;
+    }
+    return out;
+  }
+
   $('#import-input').addEventListener('change', async ev => {
     const file = ev.target.files && ev.target.files[0];
     ev.target.value = '';
     if (!file) return;
     try {
-      const data = validateBackup(JSON.parse(await file.text()));
+      const parsed = JSON.parse(await file.text());
+      const data = validateBackup(parsed);
+      const goals = parsed && parsed.goals ? validateGoals(parsed.goals) : null;
       const n = Object.keys(data).length;
       const current = Object.keys(Store.days).length;
       const msg = `La copia contiene ${n} días registrados.\n\nAl importarla se sustituirán los ${current} días que tienes ahora en este dispositivo. ¿Continuar?`;
       if (!confirm(msg)) return;
       Store.replaceAll(data);
+      if (goals) Store.replaceGoals(goals);
       state.dirty = false;
       loadForm(state.homeDate);
       render();

@@ -63,7 +63,7 @@ h2 { font-size: 1.05rem; }
 
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: repeat(5, 1fr);
   height: calc(var(--nav-h) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   background: rgba(17, 17, 31, .95);
@@ -72,7 +72,7 @@ h2 { font-size: 1.05rem; }
 }
 .tabs a {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-  color: var(--muted); text-decoration: none; font-size: .72rem; font-weight: 500;
+  color: var(--muted); text-decoration: none; font-size: .66rem; font-weight: 500;
   -webkit-tap-highlight-color: transparent;
 }
 .tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -333,6 +333,33 @@ textarea:focus, .suffix-input:focus-within {
 .day.l5 { box-shadow: 0 0 8px var(--l5); }
 .day.today { outline: 2px solid #fff; outline-offset: 1px; }
 .dlg-counters .mini .v { font-size: 1.05rem; white-space: nowrap; }
+
+/* ===== Misiones ===== */
+.lead { margin: -6px 0 18px; font-size: .95rem; }
+.missions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+@media (min-width: 760px) { .missions { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } }
+.mission header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.mission h2 { display: flex; align-items: center; gap: 10px; }
+.mission h2 i { width: 10px; height: 10px; border-radius: 50%; background: var(--mc); box-shadow: 0 0 10px var(--mc); display: inline-block; }
+.mission-check { font-size: .8rem; font-weight: 700; color: #07070f; background: var(--mc); padding: 3px 10px; border-radius: 999px; }
+.mission .bar { height: 12px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.mission .bar span { display: block; height: 100%; border-radius: 99px; background: var(--mc); box-shadow: 0 0 14px var(--mc); }
+.mission-nums { display: flex; align-items: baseline; gap: 8px; margin-top: 10px; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
+.mission-nums strong { font-size: 1.4rem; }
+.mission-nums span { color: var(--muted); font-size: .9rem; }
+.mission-nums .pct { margin-left: auto; color: var(--mc); font-weight: 700; }
+.mission-note { margin: 8px 0 14px; font-size: .85rem; color: var(--muted); min-height: 1.3em; }
+.mission-edit > span { display: block; font-size: .78rem; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+.mission.done { border-color: var(--mc); box-shadow: 0 0 22px color-mix(in srgb, var(--mc) 35%, transparent); }
+
+/* ===== Compartir ===== */
+.share-btn { width: 100%; margin-top: 14px; }
+.share-preview { display: block; width: 100%; max-height: 56vh; object-fit: contain; border-radius: 14px; margin-top: 14px; background: #000; }
+.share-note { margin: 10px 0 0; font-size: .82rem; }
+.seg { display: flex; gap: 6px; margin-top: 14px; padding: 4px; border-radius: 999px; background: var(--soft); }
+.seg button { flex: 1; min-height: 38px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-weight: 600; font-size: .85rem; cursor: pointer; }
+.seg button.on { background: var(--card); color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 12px rgba(0, 240, 255, .35); }
+
 /* ===== Fondo con luces neón ===== */
 body::before {
   content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
