@@ -206,7 +206,7 @@
           if (n !== null) v[id] = n;
         }
       }
-      out[date] = { score, text: typeof e.text === 'string' ? e.text : '', v, updatedAt: typeof e.updatedAt === 'string' ? e.updatedAt : new Date().toISOString() };
+      out[date] = { score, text: typeof e.text === 'string' ? e.text : '', v, ...(e.recovered === true ? { recovered: true } : {}), updatedAt: typeof e.updatedAt === 'string' ? e.updatedAt : new Date().toISOString() };
     }
     return out;
   }
@@ -567,6 +567,7 @@
     const st = computeYear(y);
     $('#summary-title').textContent = `Resumen de ${y}`;
     const sk = computeStreaks();
+    renderRecoverBox();
     const streakNote = sk.current === 0 ? 'Registra hoy para empezar' : (sk.doneToday ? 'seguidos' : 'Registra hoy para no perderla');
     $('#home-summary').innerHTML =
       miniStat('🔥 Racha actual', plural(sk.current, 'día', 'días'), streakNote) +
@@ -590,7 +591,7 @@
         ${e ? `<span class="badge ${lv}" style="background:var(--${lv})">${typeof e.score === 'number' ? e.score : '—'}</span>` : '<span class="badge none">—</span>'}
       </div>
       ${e
-        ? `${e.text ? `<p class="dlg-text">${esc(e.text)}</p>` : '<p class="dlg-text muted">Sin texto.</p>'}
+        ? `${e.text ? `<p class="dlg-text">${esc(e.text)}</p>` : `<p class="dlg-text muted">${e.recovered ? 'Día recuperado con un anuncio.' : 'Sin texto.'}</p>`}
            ${dayClubs ? `<div class="dlg-counters">${dayClubs}</div>` : ''}`
         : '<p class="dlg-text muted">Este día no está registrado.</p>'}
       <div class="dlg-actions">
@@ -1124,6 +1125,134 @@
   });
 
   /* =========================================================
+     ANUNCIOS y RECUPERAR RACHA
+     AD_PROVIDER = 'house'  → tarjeta propia (tu libro). No usa AdMob ni envía datos.
+     AD_PROVIDER = 'admob'  → anuncio recompensado real de AdMob (solo dentro de la app de Android/iOS con Capacitor).
+     Para pasar a AdMob solo hay que cambiar esa línea y poner tus IDs reales (ver guía).
+     ========================================================= */
+  const AD_PROVIDER = 'house';
+  const ADMOB = {
+    rewardedId: 'ca-app-pub-3940256099942544/5224354917', // ID de PRUEBA de Google. Cambiar por el tuyo real al publicar.
+    testing: true                                          // poner false con anuncios reales
+  };
+  const BOOK = {
+    title: 'Las 4 estaciones de la sabiduría: Otoño',
+    blurb: 'Una invitación a aprender de forma diferente: sin prisas, sin tecnicismos innecesarios y con la curiosidad como guía.',
+    url: 'https://www.amazon.es/dp/B0HC4LG5HT',
+    img: 'icons/libro.jpg'
+  };
+  const AD_WAIT = 5; // segundos que hay que esperar en el anuncio propio
+
+  let adResolve = null, adTimer = null;
+  const admobPlugin = () => (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AdMob) || null;
+
+  function showHouseAd(length) {
+    return new Promise(resolve => {
+      adResolve = resolve;
+      let left = AD_WAIT;
+      $('#dialog-body').innerHTML = `
+        <div class="dlg-head"><h2>Recupera tu racha</h2></div>
+        <p class="muted small">Publicidad propia · Mira esto unos segundos y recupera tu racha de ${length} días.</p>
+        <article class="book-ad">
+          <img src="${esc(BOOK.img)}" alt="Portada de ${esc(BOOK.title)}" width="110">
+          <div><strong>${esc(BOOK.title)}</strong><p>${esc(BOOK.blurb)}</p>
+            <a class="btn" href="${esc(BOOK.url)}" target="_blank" rel="noopener">Ver en Amazon</a></div>
+        </article>
+        <div class="dlg-actions">
+          <button type="button" class="btn" data-close>Cancelar</button>
+          <button type="button" class="btn dark" data-ad-done disabled>Espera ${left}…</button>
+        </div>`;
+      openDialog();
+      const btn = $('[data-ad-done]');
+      clearInterval(adTimer);
+      adTimer = setInterval(() => {
+        left--;
+        if (left <= 0) { clearInterval(adTimer); btn.disabled = false; btn.textContent = 'Recuperar mi racha'; }
+        else btn.textContent = `Espera ${left}…`;
+      }, 1000);
+    });
+  }
+  function endHouseAd(result) {
+    clearInterval(adTimer);
+    if (adResolve) { const r = adResolve; adResolve = null; r(result); }
+  }
+  dialog.addEventListener('close', () => endHouseAd(false));
+
+  const Ads = {
+    ready: false,
+    // Prepara AdMob (solo si AD_PROVIDER = 'admob'): inicia el SDK y pide el consentimiento europeo (UMP).
+    async init() {
+      if (AD_PROVIDER !== 'admob') return;
+      const A = admobPlugin();
+      if (!A) return;
+      try {
+        await A.initialize({ initializeForTesting: ADMOB.testing });
+        const info = await A.requestConsentInfo();
+        if (info && info.isConsentFormAvailable && info.status === 'REQUIRED') await A.showConsentForm();
+        this.ready = true;
+      } catch (e) { console.error('AdMob no se pudo iniciar', e); }
+    },
+    // Devuelve true si el usuario ha completado el anuncio (y por tanto gana la recompensa).
+    async showRewarded(length) {
+      if (AD_PROVIDER === 'admob') {
+        const A = admobPlugin();
+        if (!A || !this.ready) { toast('Anuncio no disponible ahora. Inténtalo más tarde.'); return false; }
+        try {
+          await A.prepareRewardVideoAd({ adId: ADMOB.rewardedId, isTesting: ADMOB.testing });
+          const reward = await A.showRewardVideoAd();
+          return !!reward;
+        } catch (e) { console.error(e); toast('No se ha podido mostrar el anuncio'); return false; }
+      }
+      return showHouseAd(length);
+    }
+  };
+
+  // Racha perdida: ayer sin registrar, pero antes había una racha de 2 o más días.
+  const RECOVERIES_PER_MONTH = 1;
+  function lostStreak() {
+    const t = todayStr();
+    const y = addDays(t, -1);
+    if (Store.days[y]) return null;
+    let run = 0, d = addDays(t, -2);
+    while (Store.days[d]) { run++; d = addDays(d, -1); }
+    return run >= 2 ? { date: y, length: run } : null;
+  }
+  const recoveriesThisMonth = () => {
+    const m = todayStr().slice(0, 7);
+    return Object.keys(Store.days).filter(k => k.slice(0, 7) === m && Store.days[k].recovered === true).length;
+  };
+
+  function renderRecoverBox() {
+    const box = $('#recover-box');
+    const ls = lostStreak();
+    if (!ls) { box.innerHTML = ''; return; }
+    if (recoveriesThisMonth() >= RECOVERIES_PER_MONTH) {
+      box.innerHTML = `<p class="recover muted small">Perdiste una racha de ${ls.length} días. Este mes ya has usado tu recuperación.</p>`;
+      return;
+    }
+    box.innerHTML = `<div class="recover"><strong>💔 Has perdido una racha de ${ls.length} días</strong>
+      <p class="muted small">Puedes recuperarla una vez al mes viendo un anuncio corto.</p>
+      <button type="button" class="btn dark-btn" data-recover>Recuperar mi racha</button></div>`;
+  }
+
+  async function recoverStreak() {
+    const ls = lostStreak();
+    if (!ls || recoveriesThisMonth() >= RECOVERIES_PER_MONTH) { renderRecoverBox(); return; }
+    const ok = await Ads.showRewarded(ls.length);
+    if (!ok) { toast('No se ha completado el anuncio'); return; }
+    closeDialog();
+    const again = lostStreak();
+    if (!again || again.date !== ls.date) return;
+    try { Store.put(ls.date, { score: null, text: '', v: {}, recovered: true, updatedAt: new Date().toISOString() }); }
+    catch { toast('No se ha podido guardar'); return; }
+    renderHomeSummary();
+    updateStatus();
+    toast('Racha recuperada 🔥');
+  }
+  document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-recover]')) recoverStreak(); });
+  dialog.addEventListener('click', e => { if (e.target.closest('[data-ad-done]')) endHouseAd(true); });
+
+  /* =========================================================
      CLUBES (sin servidor): un club es un contador personalizado.
      Se comparte con un código de invitación que lleva solo la configuración
      (nombre, unidad, color, modo). Los datos de cada persona nunca salen de su dispositivo.
@@ -1490,6 +1619,7 @@
   loadForm(state.homeDate);
   window.addEventListener('hashchange', route);
   route();
+  Ads.init();
   if (Store.migrated) toast('Tus contadores ahora son clubes: Deporte, Lectura y Dinero ✓');
 
   // Si la app se queda abierta y cambia el día, actualiza la fecha de hoy.

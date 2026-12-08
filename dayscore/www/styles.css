@@ -405,3 +405,14 @@ select.text-input { appearance: auto; }
 .club-actions .btn { flex: 1; min-width: 90px; }
 .club.archived { opacity: .75; }
 #invite-code, #join-code { margin-top: 12px; margin-bottom: 4px; min-height: 90px; font-size: .9rem; }
+
+/* ===== Recuperar racha y anuncio propio ===== */
+.recover { margin: 0 0 14px; padding: 14px; border-radius: var(--radius-sm); border: 1px solid #ff2bd6; background: rgba(255, 43, 214, .08); }
+.recover p { margin: 4px 0 10px; }
+.recover .btn { width: 100%; }
+.book-ad { display: flex; gap: 14px; align-items: flex-start; margin-top: 14px; padding: 14px; border-radius: var(--radius-sm); background: var(--soft); }
+.book-ad img { flex: none; width: 110px; height: auto; border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, .6); }
+.book-ad strong { display: block; margin-bottom: 6px; }
+.book-ad p { margin: 0 0 10px; font-size: .85rem; color: var(--muted); }
+.book-ad .btn { width: 100%; }
+.dlg-actions .btn:disabled { opacity: .5; cursor: not-allowed; }
