@@ -1,0 +1,71 @@
+name: Crear app Android
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dayscore
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dayscore/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Crear proyecto Android
+        run: npx cap add android
+
+      - name: Iconos de la app
+        run: |
+          mkdir -p assets
+          if [ -f icon-only.png ]; then mv icon-only.png icon-foreground.png icon-background.png assets/; fi
+          npx capacitor-assets generate --android
+
+      - name: Numero de version
+        run: |
+          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" android/app/build.gradle
+          sed -i "s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" android/app/build.gradle
+
+      - name: APK de prueba
+        run: cd android && ./gradlew assembleDebug
+
+      - name: AAB para Play Store
+        run: cd android && ./gradlew bundleRelease
+
+      - name: Firmar el AAB
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -z "$KS_B64" ]; then echo "Sin clave: AAB sin firmar"; exit 0; fi
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          jarsigner -keystore "$RUNNER_TEMP/upload.jks" -storepass "$KS_PASS" -keypass "$KS_PASS" \
+            android/app/build/outputs/bundle/release/app-release.aab "$KS_ALIAS"
+          rm -f "$RUNNER_TEMP/upload.jks"
+
+      - name: Guardar APK de prueba
+        uses: actions/upload-artifact@v4
+        with:
+          name: DayScore-APK-prueba
+          path: dayscore/android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Guardar AAB para Play Store
+        uses: actions/upload-artifact@v4
+        with:
+          name: DayScore-AAB-PlayStore
+          path: dayscore/android/app/build/outputs/bundle/release/app-release.aab
