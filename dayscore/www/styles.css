@@ -369,3 +369,39 @@ body::before {
     radial-gradient(70% 50% at 50% 100%, rgba(120, 60, 255, .28), transparent 70%);
 }
 .topbar { background: rgba(7, 7, 15, .6); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+
+/* ===== Clubes ===== */
+.counters { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.counters-empty { grid-column: 1 / -1; margin: 0 0 6px; font-size: .9rem; }
+.counters-link { margin: 6px 0 0; text-align: right; }
+.label .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; box-shadow: 0 0 8px currentColor; }
+.small { font-size: .82rem; }
+.legal { margin: 14px 0 0; }
+.text-input {
+  width: 100%; min-height: 46px; padding: 10px 14px; margin-bottom: 14px; font-size: 1rem;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: #0c0c18; color: var(--ink);
+}
+.text-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 240, 255, .2); }
+select.text-input { appearance: auto; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 10px; }
+.swatches { display: flex; gap: 12px; flex-wrap: wrap; margin: 4px 0 16px; }
+.swatch { position: relative; cursor: pointer; }
+.swatch input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+.swatch i { display: block; width: 34px; height: 34px; border-radius: 50%; border: 3px solid transparent; }
+.swatch input:checked + i { border-color: #fff; }
+.swatch input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 3px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.ideas { margin: 0 0 16px; }
+.btn-chip { border: 1px solid var(--line); cursor: pointer; color: var(--ink); }
+.btn-chip:hover { border-color: var(--accent); }
+.club-top { display: flex; gap: 10px; flex-wrap: wrap; margin: 0 0 18px; }
+.club-top .btn { flex: 1; min-width: 150px; }
+.dark-btn { background: linear-gradient(90deg, #00f0ff, #ff2bd6); color: #07070f; border-color: transparent; font-weight: 700; }
+.club header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.club h2 { display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; }
+.club h2 i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--mc); box-shadow: 0 0 10px var(--mc); }
+.club-tag { flex: none; font-size: .75rem; color: var(--muted); background: var(--soft); padding: 3px 10px; border-radius: 999px; }
+.club-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.club-actions .btn { flex: 1; min-width: 90px; }
+.club.archived { opacity: .75; }
+#invite-code, #join-code { margin-top: 12px; margin-bottom: 4px; min-height: 90px; font-size: .9rem; }

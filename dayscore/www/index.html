@@ -78,20 +78,8 @@
           <label for="text" class="label">Diario <span class="opt">opcional</span></label>
           <textarea id="text" rows="5" placeholder="¿Qué ha pasado hoy?"></textarea>
 
-          <div class="counters">
-            <div class="field">
-              <label for="sport" class="label">Deporte</label>
-              <div class="suffix-input"><input id="sport" type="text" inputmode="decimal" placeholder="0" autocomplete="off"><span>h</span></div>
-            </div>
-            <div class="field">
-              <label for="reading" class="label">Lectura</label>
-              <div class="suffix-input"><input id="reading" type="text" inputmode="decimal" placeholder="0" autocomplete="off"><span>h</span></div>
-            </div>
-            <div class="field">
-              <label for="money" class="label">Dinero</label>
-              <div class="suffix-input"><input id="money" type="text" inputmode="decimal" placeholder="0" autocomplete="off"><span>€</span></div>
-            </div>
-          </div>
+          <div class="counters" id="counters"></div>
+          <p class="counters-link"><a class="link-btn" href="#clubes">Gestionar clubes</a></p>
           <p id="form-error" class="form-error" role="alert"></p>
 
           <button type="submit" class="btn primary" id="save-btn">Guardar día</button>
@@ -134,6 +122,21 @@
       <div id="missions" class="missions"></div>
     </section>
 
+    <!-- ================= CLUBES ================= -->
+    <section id="view-clubes" class="view" hidden>
+      <div class="view-head">
+        <h1>Clubes</h1>
+      </div>
+      <p id="clubs-summary" class="muted lead"></p>
+      <p class="muted lead">Un club es un contador a tu medida (deporte, lectura, ahorro…). Crea uno o únete con un código de invitación. Lo que apuntes es solo tuyo y se guarda en tu dispositivo.</p>
+      <div class="club-top">
+        <button type="button" class="btn dark-btn" data-club-new>Crear club</button>
+        <button type="button" class="btn" data-club-join>Unirme con código</button>
+      </div>
+      <div id="clubs" class="missions"></div>
+      <div id="clubs-archived"></div>
+    </section>
+
     <!-- ================= MI AÑO ================= -->
     <section id="view-mi-ano" class="view" hidden>
       <div class="view-head">
@@ -155,6 +158,7 @@
             <input type="file" id="import-input" accept="application/json,.json" hidden>
           </label>
         </div>
+        <p class="muted small legal"><a class="link-btn" href="privacidad.html">Política de privacidad</a></p>
       </div>
     </section>
   </main>

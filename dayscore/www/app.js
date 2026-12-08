@@ -63,36 +63,75 @@
   const levelColor = s => cssVar('--' + (level(s) === 'none' ? 'none' : level(s)));
 
   /* =========================================================
+     Clubes (contadores personalizados) y colores
+     ========================================================= */
+  const MAX_CLUBS = 6;
+  const PALETTE = {
+    cyan:   { name: 'Cian',     a: '#00b3ff', b: '#00f0ff', glow: '0,179,255',  glow2: '255,43,214' },
+    violet: { name: 'Violeta',  a: '#d14bff', b: '#ff2bd6', glow: '209,75,255', glow2: '0,240,255' },
+    green:  { name: 'Verde',    a: '#2bd96b', b: '#7dff5a', glow: '43,217,107', glow2: '0,240,255' },
+    orange: { name: 'Naranja',  a: '#ff8a00', b: '#ffd000', glow: '255,138,0',  glow2: '255,43,214' },
+    pink:   { name: 'Rosa',     a: '#ff2b7a', b: '#ff6ec7', glow: '255,43,122', glow2: '209,75,255' },
+    blue:   { name: 'Azul',     a: '#4b6bff', b: '#8aa0ff', glow: '75,107,255', glow2: '0,240,255' }
+  };
+  const colorOf = c => PALETTE[c && c.color] || PALETTE.cyan;
+  // Contadores de las versiones anteriores (deporte, lectura, dinero) → se convierten en clubes.
+  const LEGACY = [
+    { id: 'c-sport',   old: 'sport',   name: 'Deporte', unit: 'h', color: 'cyan',   max: 24 },
+    { id: 'c-reading', old: 'reading', name: 'Lectura', unit: 'h', color: 'violet', max: 24 },
+    { id: 'c-money',   old: 'money',   name: 'Dinero',  unit: '€', color: 'green',  max: null }
+  ];
+
+  /* =========================================================
      Almacenamiento (LocalStorage). Todo el acceso a datos pasa por aquí,
      así es fácil cambiarlo en el futuro (p. ej. por un plugin nativo).
+     Los datos antiguos (v1) NUNCA se borran: solo se leen y se convierten.
      ========================================================= */
-  const STORAGE_KEY = 'dayscore.data.v1';
-  const GOALS_KEY = 'dayscore.goals.v1';
+  const DATA_KEY = 'dayscore.data.v2';
+  const CLUBS_KEY = 'dayscore.clubs.v1';
+  const GOALS_KEY = 'dayscore.goals.v2';
+  const OLD_DATA_KEY = 'dayscore.data.v1';
+  const OLD_GOALS_KEY = 'dayscore.goals.v1';
+
+  const readJSON = key => {
+    try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; }
+    catch (e) { console.error('No se pudo leer ' + key, e); return null; }
+  };
+  const newId = () => (Math.random().toString(36) + '000000').slice(2, 10);
+
   const Store = {
-    days: {},
-    goals: {}, // objetivos anuales: { "2026": { sport: 100, reading: 50, ... } }
+    days: {},    // { "2026-03-01": { score, text, v: { clubId: número }, updatedAt } }
+    clubs: [],   // [{ id, name, unit, color, mode, archived, createdAt }]
+    goals: {},   // { "2026": { clubId: 100, days: 300, avg: 70 } }
+    migrated: false,
     load() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && typeof parsed.days === 'object') this.days = parsed.days;
-        }
-      } catch (e) {
-        console.error('No se pudieron leer los datos', e);
+      const d = readJSON(DATA_KEY), c = readJSON(CLUBS_KEY), g = readJSON(GOALS_KEY);
+      if (d || c || g) {
+        if (d && d.days && typeof d.days === 'object') this.days = d.days;
+        if (c && Array.isArray(c.clubs)) this.clubs = c.clubs;
+        if (g && g.goals && typeof g.goals === 'object') this.goals = g.goals;
+        return;
       }
-      try {
-        const rawG = localStorage.getItem(GOALS_KEY);
-        if (rawG) {
-          const g = JSON.parse(rawG);
-          if (g && g.goals && typeof g.goals === 'object') this.goals = g.goals;
-        }
-      } catch (e) {
-        console.error('No se pudieron leer las misiones', e);
+      const od = readJSON(OLD_DATA_KEY), og = readJSON(OLD_GOALS_KEY);
+      const hasDays = !!(od && od.days && typeof od.days === 'object');
+      const hasGoals = !!(og && og.goals && typeof og.goals === 'object');
+      if (hasDays || hasGoals) {
+        const r = legacyConvert(hasDays ? od.days : {}, hasGoals ? og.goals : {});
+        this.days = r.days; this.clubs = r.clubs; this.goals = r.goals;
+        this.migrated = true;
+        try { this.persistAll(); } catch (e) { console.error('No se pudo guardar la conversión', e); }
       }
     },
-    persistGoals() {
-      localStorage.setItem(GOALS_KEY, JSON.stringify({ version: 1, goals: this.goals }));
+    persist() { localStorage.setItem(DATA_KEY, JSON.stringify({ version: 2, days: this.days })); },
+    persistClubs() { localStorage.setItem(CLUBS_KEY, JSON.stringify({ version: 1, clubs: this.clubs })); },
+    persistGoals() { localStorage.setItem(GOALS_KEY, JSON.stringify({ version: 2, goals: this.goals })); },
+    persistAll() { this.persist(); this.persistClubs(); this.persistGoals(); },
+    activeClubs() { return this.clubs.filter(c => !c.archived); },
+    club(id) { return this.clubs.find(c => c.id === id) || null; },
+    saveClubs(next) {
+      const prev = this.clubs;
+      this.clubs = next;
+      try { this.persistClubs(); } catch (e) { this.clubs = prev; throw e; }
     },
     goalsFor(year) { return this.goals[year] || {}; },
     setGoal(year, key, value) {
@@ -101,14 +140,6 @@
       if (value == null) delete g[key]; else g[key] = value;
       if (Object.keys(g).length) this.goals[year] = g; else delete this.goals[year];
       try { this.persistGoals(); } catch (e) { this.goals = JSON.parse(prev); throw e; }
-    },
-    replaceGoals(goals) {
-      const prev = this.goals;
-      this.goals = goals;
-      try { this.persistGoals(); } catch (e) { this.goals = prev; throw e; }
-    },
-    persist() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, days: this.days }));
     },
     get(date) { return this.days[date] || null; },
     put(date, entry) {
@@ -124,10 +155,10 @@
       delete this.days[date];
       try { this.persist(); } catch (e) { this.days[date] = prev; throw e; }
     },
-    replaceAll(days) {
-      const prev = this.days;
-      this.days = days;
-      try { this.persist(); } catch (e) { this.days = prev; throw e; }
+    replaceAllData({ days, clubs, goals }) {
+      const prev = { days: this.days, clubs: this.clubs, goals: this.goals };
+      this.days = days; this.clubs = clubs; this.goals = goals;
+      try { this.persistAll(); } catch (e) { Object.assign(this, prev); throw e; }
     },
     years() {
       const set = new Set(Object.keys(this.days).map(k => Number(k.slice(0, 4))));
@@ -140,6 +171,47 @@
     navigator.storage.persist().catch(() => {});
   }
 
+  // Convierte datos de la versión 1 (sport/reading/money) en el formato con clubes.
+  function legacyConvert(oldDays, oldGoals) {
+    const now = new Date().toISOString();
+    const clubs = LEGACY.map(l => ({ id: l.id, name: l.name, unit: l.unit, color: l.color, mode: 'sumar', archived: false, createdAt: now }));
+    const days = cleanDays(oldDays, null, true);
+    const mapKey = { sport: 'c-sport', reading: 'c-reading', money: 'c-money' };
+    const goals = {};
+    for (const [y, g] of Object.entries(oldGoals || {})) {
+      if (!/^\d{4}$/.test(y) || !g || typeof g !== 'object') continue;
+      const o = {};
+      for (const [k, val] of Object.entries(g)) o[mapKey[k] || k] = val;
+      goals[y] = o;
+    }
+    return { days, clubs, goals: validateGoals(goals, new Set([...LEGACY.map(l => l.id), 'days', 'avg'])) };
+  }
+
+  // Limpia y valida un conjunto de días (de una importación o de la migración).
+  // legacy = true: los valores están en e.sport / e.reading / e.money.
+  function cleanDays(src, clubIds, legacy) {
+    const out = {};
+    if (!src || typeof src !== 'object') return out;
+    for (const [date, e] of Object.entries(src)) {
+      if (!isValidYmd(date) || !e || typeof e !== 'object') continue;
+      let score = typeof e.score === 'number' ? e.score : (e.score != null && e.score !== '' ? Number(e.score) : null);
+      score = Number.isFinite(score) ? Math.min(100, Math.max(0, Math.round(score))) : null;
+      const v = {};
+      if (legacy) {
+        for (const l of LEGACY) { const n = cleanNumber(e[l.old], l.max); if (n !== null) v[l.id] = n; }
+      } else if (e.v && typeof e.v === 'object') {
+        for (const [id, raw] of Object.entries(e.v)) {
+          if (!clubIds.has(id)) continue;
+          const n = cleanNumber(raw, MAX_VALUE);
+          if (n !== null) v[id] = n;
+        }
+      }
+      out[date] = { score, text: typeof e.text === 'string' ? e.text : '', v, updatedAt: typeof e.updatedAt === 'string' ? e.updatedAt : new Date().toISOString() };
+    }
+    return out;
+  }
+  const MAX_VALUE = 1e7;
+
   /* =========================================================
      Cálculos
      ========================================================= */
@@ -151,18 +223,44 @@
   }
 
   const num = v => (typeof v === 'number' && isFinite(v) ? v : 0);
+  // Valor de un club en un día (o null si ese día no se apuntó nada).
+  const entryVal = (e, id) => {
+    const v = e && e.v ? e.v[id] : null;
+    return typeof v === 'number' && isFinite(v) ? v : null;
+  };
 
   // Resumen de una lista de días. La media solo usa días con puntuación.
+  // c[clubId] = { sum, count } (count = días en los que se apuntó algo en ese club).
   function summarize(list) {
     const scored = list.filter(e => typeof e.score === 'number');
+    const c = {};
+    for (const cl of Store.activeClubs()) {
+      let sum = 0, count = 0;
+      for (const e of list) {
+        const v = entryVal(e, cl.id);
+        if (v !== null) { sum += v; count++; }
+      }
+      c[cl.id] = { sum: round2(sum), count };
+    }
     return {
       count: list.length,
       scored: scored.length,
       avg: scored.length ? scored.reduce((s, e) => s + e.score, 0) / scored.length : null,
-      sport: round2(list.reduce((s, e) => s + num(e.sport), 0)),
-      reading: round2(list.reduce((s, e) => s + num(e.reading), 0)),
-      money: round2(list.reduce((s, e) => s + num(e.money), 0))
+      c
     };
+  }
+
+  // Valor que se enseña de un club: suma (modo "sumar") o media de los días con dato (modo "media").
+  function clubVal(club, t) {
+    const a = t.c[club.id];
+    if (!a) return null;
+    if (club.mode === 'media') return a.count ? a.sum / a.count : null;
+    return a.sum;
+  }
+  function clubFmt(club, v) {
+    if (v == null) return '—';
+    if (club.unit === '€') return fmtEur(v);
+    return `${nf2.format(round2(v))} ${club.unit}`;
   }
 
   // Fecha de referencia: hoy si es el año en curso; 31 de diciembre si es un año pasado.
@@ -253,7 +351,7 @@
   /* =========================================================
      Navegación
      ========================================================= */
-  const VIEWS = ['inicio', 'calendario', 'estadisticas', 'misiones', 'mi-ano'];
+  const VIEWS = ['inicio', 'calendario', 'estadisticas', 'misiones', 'mi-ano', 'clubes'];
   function route() {
     const v = location.hash.replace('#', '');
     state.view = VIEWS.includes(v) ? v : 'inicio';
@@ -268,6 +366,7 @@
     if (state.view === 'estadisticas') renderStats();
     if (state.view === 'misiones') renderMissions();
     if (state.view === 'mi-ano') renderMyYear();
+    if (state.view === 'clubes') renderClubes();
     renderYearNavs();
   }
 
@@ -302,7 +401,7 @@
   const form = $('#day-form');
   const scoreInput = $('#score');
   const scoreValue = $('#score-value');
-  const fields = { text: $('#text'), sport: $('#sport'), reading: $('#reading'), money: $('#money') };
+  const textField = $('#text');
   const datePicker = $('#date-picker');
 
   function paintScore() {
@@ -315,13 +414,28 @@
 
   const toField = v => (typeof v === 'number' ? nf2.format(v).replace(/\./g, '') : '');
 
+  // Dibuja un campo por cada club activo (conserva lo que ya se había escrito).
+  function buildCounters() {
+    const box = $('#counters');
+    const keep = {};
+    box.querySelectorAll('[data-club]').forEach(i => { keep[i.dataset.club] = i.value; });
+    const clubs = Store.activeClubs();
+    if (!clubs.length) {
+      box.innerHTML = '<p class="counters-empty muted">Aún no tienes contadores. Crea un club (deporte, lectura, ahorro…) para apuntar cifras cada día.</p>';
+      return;
+    }
+    box.innerHTML = clubs.map(c => `<div class="field">
+      <label for="club-${esc(c.id)}" class="label"><i class="dot" style="background:${colorOf(c).a}"></i>${esc(c.name)}</label>
+      <div class="suffix-input"><input id="club-${esc(c.id)}" data-club="${esc(c.id)}" type="text" inputmode="decimal" placeholder="0" autocomplete="off"><span>${esc(c.unit)}</span></div>
+    </div>`).join('');
+    box.querySelectorAll('[data-club]').forEach(i => { if (i.dataset.club in keep) i.value = keep[i.dataset.club]; });
+  }
+
   function loadForm(date) {
     const e = Store.get(date);
     scoreInput.value = e && typeof e.score === 'number' ? e.score : 50;
-    fields.text.value = e && e.text ? e.text : '';
-    fields.sport.value = e ? toField(e.sport) : '';
-    fields.reading.value = e ? toField(e.reading) : '';
-    fields.money.value = e ? toField(e.money) : '';
+    textField.value = e && e.text ? e.text : '';
+    form.querySelectorAll('[data-club]').forEach(i => { i.value = e ? toField(entryVal(e, i.dataset.club)) : ''; });
     paintScore();
     clearErrors();
     state.dirty = false;
@@ -368,39 +482,43 @@
     form.querySelectorAll('.field').forEach(f => f.classList.remove('invalid'));
   }
 
-  function readField(name, label, max) {
-    const v = parseNum(fields[name].value);
+  function readClub(input, club) {
+    const v = parseNum(input.value);
     if (v === null) return { value: null };
-    if (Number.isNaN(v)) return { error: `${label}: escribe un número válido.` };
-    if (v < 0) return { error: `${label}: no puede ser negativo.` };
-    if (max != null && v > max) return { error: `${label}: como máximo ${max} h en un día.` };
+    if (Number.isNaN(v)) return { error: `${club.name}: escribe un número válido.` };
+    if (v < 0) return { error: `${club.name}: no puede ser negativo.` };
+    const max = club.unit.toLowerCase() === 'h' ? 24 : MAX_VALUE;
+    if (v > max) return { error: `${club.name}: como máximo ${nf2.format(max)} ${club.unit} en un día.` };
     return { value: round2(v) };
   }
 
   form.addEventListener('submit', e => {
     e.preventDefault();
     clearErrors();
-    const results = {
-      sport: readField('sport', 'Deporte', 24),
-      reading: readField('reading', 'Lectura', 24),
-      money: readField('money', 'Dinero', null)
-    };
-    const errors = Object.entries(results).filter(([, r]) => r.error);
+    const existing = Store.get(state.homeDate);
+    const v = { ...(existing && existing.v ? existing.v : {}) }; // conserva los valores de clubes archivados
+    const errors = [];
+    form.querySelectorAll('[data-club]').forEach(inp => {
+      const club = Store.club(inp.dataset.club);
+      if (!club) return;
+      const r = readClub(inp, club);
+      if (r.error) errors.push([inp, r.error]);
+      else if (r.value === null) delete v[club.id];
+      else v[club.id] = r.value;
+    });
     if (errors.length) {
-      errors.forEach(([k]) => fields[k].closest('.field').classList.add('invalid'));
-      $('#form-error').textContent = errors.map(([, r]) => r.error).join(' ');
-      fields[errors[0][0]].focus();
+      errors.forEach(([inp]) => inp.closest('.field').classList.add('invalid'));
+      $('#form-error').textContent = errors.map(([, m]) => m).join(' ');
+      errors[0][0].focus();
       return;
     }
     const entry = {
       score: Number(scoreInput.value),
-      text: fields.text.value.trim(),
-      sport: results.sport.value,
-      reading: results.reading.value,
-      money: results.money.value,
+      text: textField.value.trim(),
+      v,
       updatedAt: new Date().toISOString()
     };
-    const existed = !!Store.get(state.homeDate);
+    const existed = !!existing;
     try {
       Store.put(state.homeDate, entry);
     } catch (err) {
@@ -418,7 +536,7 @@
   }
 
   scoreInput.addEventListener('input', () => { paintScore(); state.dirty = true; });
-  Object.values(fields).forEach(f => f.addEventListener('input', () => { state.dirty = true; }));
+  form.addEventListener('input', () => { state.dirty = true; });
 
   $('#prev-day').addEventListener('click', () => setHomeDate(addDays(state.homeDate, -1)));
   $('#next-day').addEventListener('click', () => setHomeDate(addDays(state.homeDate, 1)));
@@ -455,9 +573,7 @@
       miniStat('Mejor racha', plural(sk.best, 'día', 'días'), 'récord personal') +
       miniStat('Media anual', fmtAvg(st.total.avg), st.total.scored ? `${st.total.scored} días puntuados` : 'Aún sin datos') +
       miniStat('Días registrados', st.total.count, `de ${st.elapsedDays} transcurridos`) +
-      miniStat('Deporte', fmtH(st.total.sport)) +
-      miniStat('Lectura', fmtH(st.total.reading)) +
-      miniStat('Dinero ganado', fmtEur(st.total.money), '', 'wide');
+      Store.activeClubs().map(c => miniStat(esc(c.name), esc(clubFmt(c, clubVal(c, st.total))), c.mode === 'media' ? 'media' : '')).join('');
   }
 
   /* =========================================================
@@ -467,6 +583,7 @@
   function openDay(date) {
     const e = Store.get(date);
     const lv = level(e && e.score);
+    const dayClubs = Store.activeClubs().map(c => { const v = entryVal(e, c.id); return v === null ? '' : miniStat(esc(c.name), esc(clubFmt(c, v))); }).join('');
     $('#dialog-body').innerHTML = `
       <div class="dlg-head">
         <h2>${esc(cap(longDate(date)))}</h2>
@@ -474,11 +591,7 @@
       </div>
       ${e
         ? `${e.text ? `<p class="dlg-text">${esc(e.text)}</p>` : '<p class="dlg-text muted">Sin texto.</p>'}
-           <div class="dlg-counters">
-             ${miniStat('Deporte', fmtH(e.sport))}
-             ${miniStat('Lectura', fmtH(e.reading))}
-             ${miniStat('Dinero', fmtEur(e.money))}
-           </div>`
+           ${dayClubs ? `<div class="dlg-counters">${dayClubs}</div>` : ''}`
         : '<p class="dlg-text muted">Este día no está registrado.</p>'}
       <div class="dlg-actions">
         <button type="button" class="btn" data-close>Cerrar</button>
@@ -605,19 +718,25 @@
     const dayRef = e => e ? `${e.score} <small style="font-size:.7em;font-weight:500;color:var(--muted)">${esc(shortDate(e.date))}</small>` : '—';
     const monthRef = i => i == null ? '—' : `${cap(MONTHS[i])} <small style="font-size:.7em;font-weight:500;color:var(--muted)">${fmtAvg(st.months[i].avg)}</small>`;
 
-    const counterBlock = (key, title, colorVar, fmt) => `
+    const clubBlock = c => {
+      const f = v => clubFmt(c, v);
+      const media = c.mode === 'media';
+      const agg = st.total.c[c.id];
+      return `
       <section class="card stat-block split">
-        <h2><i style="background:var(${colorVar})"></i>${title}</h2>
+        <h2><i style="background:${colorOf(c).a}"></i>${esc(c.name)}${media ? ' <small class="muted">· media</small>' : ''}</h2>
         <div class="stat-grid">
-          ${miniStat(wLabel, fmt(st.week[key]), weekRange)}
-          ${miniStat(mLabel, fmt(st.month[key]))}
-          ${miniStat(`Año ${st.year}`, fmt(st.total[key]))}
-          ${miniStat('Media semanal', fmt(st.total[key] / st.weeks), 'por semana del año')}
+          ${miniStat(wLabel, f(clubVal(c, st.week)), weekRange)}
+          ${miniStat(mLabel, f(clubVal(c, st.month)))}
+          ${miniStat(`Año ${st.year}`, f(clubVal(c, st.total)))}
+          ${media ? miniStat('Días con dato', agg.count) : miniStat('Media semanal', f(agg.sum / st.weeks), 'por semana del año')}
         </div>
         <div class="chart-box"><div class="chart-title">Evolución mensual</div>
-        ${has ? barChart(st.months.map(m => m.count ? m[key] : null), { color: cssVar(colorVar), fmt, label: `${title} por mes` }) : emptyChart}
-        <button type="button" class="btn share-btn" data-share="${key}">Compartir mi semana</button></div>
+        ${has ? barChart(st.months.map(m => m.c[c.id].count ? clubVal(c, m) : null), { color: colorOf(c).a, fmt: f, label: `${c.name} por mes` }) : emptyChart}
+        <button type="button" class="btn share-btn" data-share="${esc(c.id)}">Compartir mi semana</button></div>
       </section>`;
+    };
+    const clubs = Store.activeClubs();
 
     $('#stats').innerHTML = `
       <section class="card stat-block">
@@ -640,19 +759,8 @@
         </div>
         <p class="note">Las medias solo cuentan los días con puntuación; los días vacíos no cuentan como cero.</p>
       </section>
-      ${counterBlock('sport', 'Deporte', '--sport', fmtH)}
-      ${counterBlock('reading', 'Lectura', '--reading', fmtH)}
-      <section class="card stat-block split">
-        <h2><i style="background:var(--money)"></i>Dinero</h2>
-        <div class="stat-grid">
-          ${miniStat(wLabel, fmtEur(st.week.money), weekRange)}
-          ${miniStat(mLabel, fmtEur(st.month.money))}
-          ${miniStat(`Año ${st.year}`, fmtEur(st.total.money))}
-          ${miniStat('Media diaria', st.total.count ? fmtEur(st.total.money / st.total.count) : '—', 'por día registrado')}
-        </div>
-        <div class="chart-box"><div class="chart-title">Evolución mensual</div>
-        ${has ? barChart(st.months.map(m => m.count ? m.money : null), { color: cssVar('--money'), fmt: fmtEur, label: 'Dinero por mes' }) : emptyChart}</div>
-      </section>`;
+      ${clubs.map(clubBlock).join('')}
+      ${clubs.length ? '' : '<section class="card"><p class="muted">Aún no tienes clubes (contadores). <a class="link-btn" href="#clubes">Crear mi primer club</a></p></section>'}`;
   }
 
   /* =========================================================
@@ -661,6 +769,7 @@
   function renderMyYear() {
     const st = computeYear(state.year);
     const finished = st.year < currentYear();
+    const clubs = Store.activeClubs();
     const dayRef = e => e ? `${e.score} <small style="font-size:.7em;font-weight:500;color:var(--muted)">${esc(shortDate(e.date))}</small>` : '—';
 
     $('#year-summary').innerHTML = `
@@ -668,9 +777,7 @@
         <div class="stat-grid" style="margin-bottom:0">
           ${miniStat(finished ? 'Media definitiva' : 'Media provisional', fmtAvg(st.total.avg), finished ? 'año cerrado' : 'el año sigue en curso')}
           ${miniStat('Días registrados', st.total.count, `de ${isLeap(st.year) ? 366 : 365}`)}
-          ${miniStat('Deporte', fmtH(st.total.sport))}
-          ${miniStat('Lectura', fmtH(st.total.reading))}
-          ${miniStat('Dinero ganado', fmtEur(st.total.money))}
+          ${clubs.map(c => miniStat(esc(c.name), esc(clubFmt(c, clubVal(c, st.total))), c.mode === 'media' ? 'media' : '')).join('')}
           ${miniStat('Mejor día', dayRef(st.best))}
           ${miniStat('Peor día', dayRef(st.worst))}
           ${miniStat('Mejor mes', st.bestMonth == null ? '—' : cap(MONTHS[st.bestMonth]), st.bestMonth == null ? '' : 'media ' + fmtAvg(st.months[st.bestMonth].avg))}
@@ -682,12 +789,12 @@
     if (years.length > 1) {
       const rows = years.slice().reverse().map(y => {
         const t = summarize(entriesBetween(`${y}-01-01`, `${y}-12-31`));
-        return `<tr class="${y === state.year ? 'current' : ''}"><td>${y}</td><td>${fmtAvg(t.avg)}</td><td>${t.count}</td><td>${fmtH(t.sport)}</td><td>${fmtH(t.reading)}</td><td>${fmtEur(t.money)}</td></tr>`;
+        return `<tr class="${y === state.year ? 'current' : ''}"><td>${y}</td><td>${fmtAvg(t.avg)}</td><td>${t.count}</td>${clubs.map(c => `<td>${esc(clubFmt(c, clubVal(c, t)))}</td>`).join('')}</tr>`;
       }).join('');
       $('#year-compare').innerHTML = `
         <h2 class="section-title">Comparar años</h2>
         <div class="card compare"><table>
-          <thead><tr><th>Año</th><th>Media</th><th>Días</th><th>Deporte</th><th>Lectura</th><th>Dinero</th></tr></thead>
+          <thead><tr><th>Año</th><th>Media</th><th>Días</th>${clubs.map(c => `<th>${esc(c.name)}</th>`).join('')}</tr></thead>
           <tbody>${rows}</tbody>
         </table></div>`;
     } else {
@@ -697,11 +804,10 @@
     // Lista cronológica
     $('#year-list').innerHTML = st.all.length ? st.all.map(e => {
       const lv = level(e.score);
-      const chips = [
-        e.sport ? `<span class="chip">Deporte ${fmtH(e.sport)}</span>` : '',
-        e.reading ? `<span class="chip">Lectura ${fmtH(e.reading)}</span>` : '',
-        e.money ? `<span class="chip">${fmtEur(e.money)}</span>` : ''
-      ].join('');
+      const chips = clubs.map(c => {
+        const v = entryVal(e, c.id);
+        return v ? `<span class="chip">${esc(c.name)} ${esc(clubFmt(c, v))}</span>` : '';
+      }).join('');
       return `<article class="card day-item">
         <header><span class="d">${esc(cap(longDate(e.date)))}</span><span class="badge ${lv}" style="background:var(--${lv})">${typeof e.score === 'number' ? e.score : '—'}</span></header>
         ${e.text ? `<p class="text">${esc(e.text)}</p>` : '<p class="text empty-text">Sin texto</p>'}
@@ -718,35 +824,42 @@
   /* =========================================================
      MISIONES (objetivos anuales)
      ========================================================= */
-  const MISSIONS = [
-    { key: 'sport',   title: 'Deporte',          unit: 'h',    color: '--sport',   get: t => t.sport,        fmt: fmtH,                          max: 8784, per: 'h' },
-    { key: 'reading', title: 'Lectura',          unit: 'h',    color: '--reading', get: t => t.reading,      fmt: fmtH,                          max: 8784, per: 'h' },
-    { key: 'money',   title: 'Dinero ganado',    unit: '€',    color: '--money',   get: t => t.money,        fmt: fmtEur,                        max: 1e9,  per: '€' },
-    { key: 'days',    title: 'Días registrados', unit: 'días', color: '--accent',  get: t => t.count,        fmt: v => plural(v, 'día', 'días'), max: 366,  per: 'días' },
-    { key: 'avg',     title: 'Puntuación media', unit: 'pts',  color: '--l4',      get: t => t.avg == null ? 0 : t.avg, fmt: v => nf1.format(v), max: 100,  per: null }
-  ];
+  // Un objetivo por cada club activo + días registrados + puntuación media.
+  function missionDefs() {
+    const clubMissions = Store.activeClubs().map(c => ({
+      key: c.id, club: c, title: c.name, unit: c.unit, color: colorOf(c).a,
+      get: t => clubVal(c, t) || 0, fmt: v => clubFmt(c, v), max: 1e9, per: c.unit
+    }));
+    return [
+      ...clubMissions,
+      { key: 'days', title: 'Días registrados', unit: 'días', color: cssVar('--accent'), get: t => t.count, fmt: v => plural(v, 'día', 'días'), max: 366, per: 'días' },
+      { key: 'avg',  title: 'Puntuación media', unit: 'pts',  color: cssVar('--l4'), get: t => t.avg == null ? 0 : t.avg, fmt: v => nf1.format(v), max: 100, per: null }
+    ];
+  }
 
   function renderMissions() {
     const st = computeYear(state.year);
     const goals = Store.goalsFor(state.year);
     const daysLeft = st.isCurrent ? diffDays(st.ref, st.end) + 1 : 0; // incluye hoy
+    const defs = missionDefs();
     const done = [];
-    const html = MISSIONS.map(m => {
+    const html = defs.map(m => {
       const target = goals[m.key];
       const value = m.get(st.total);
+      const isMean = m.key === 'avg' || (m.club && m.club.mode === 'media');
       let progress = '', note = '', isDone = false;
       if (target) {
         const pct = Math.min(100, (value / target) * 100);
         isDone = value >= target;
         if (isDone) done.push(m.key);
-        if (isDone) note = m.key === 'avg' && st.isCurrent ? 'Ahora mismo la superas. La media puede cambiar hasta final de año.' : '¡Misión conseguida!';
+        if (isDone) note = isMean && st.isCurrent ? 'Ahora mismo la superas. La media puede cambiar hasta final de año.' : '¡Misión conseguida!';
         else if (!st.isCurrent) note = 'No se alcanzó este año.';
-        else if (m.key === 'avg') note = st.total.scored ? `Te faltan ${nf1.format(target - value)} puntos de media.` : 'Aún no hay días puntuados.';
+        else if (isMean) note = (m.key === 'avg' ? st.total.scored : st.total.c[m.key].count) ? `Te faltan ${nf1.format(target - value)} ${m.key === 'avg' ? 'puntos' : esc(m.unit)} de media.` : 'Aún no hay datos.';
         else if (daysLeft > 0) {
           const perWeek = (target - value) / (daysLeft / 7);
           note = m.key === 'days' && perWeek > 7
             ? 'Ya no es posible llegar a este objetivo este año.'
-            : `Necesitas unas ${nf1.format(perWeek)} ${m.per} por semana hasta fin de año.`;
+            : `Necesitas unas ${nf1.format(perWeek)} ${esc(m.per)} por semana hasta fin de año.`;
         }
         progress = `
           <div class="bar"><span style="width:${pct.toFixed(1)}%"></span></div>
@@ -754,16 +867,16 @@
       } else {
         note = 'Pon un objetivo para activar esta misión.';
       }
-      return `<article class="card mission ${isDone ? 'done' : ''}" style="--mc: var(${m.color})">
-        <header><h2><i></i>${m.title}</h2>${isDone ? '<span class="mission-check">✓ Conseguida</span>' : ''}</header>
+      return `<article class="card mission ${isDone ? 'done' : ''}" style="--mc: ${m.color}">
+        <header><h2><i></i>${esc(m.title)}${m.club && m.club.mode === 'media' ? ' <small class="muted">· media</small>' : ''}</h2>${isDone ? '<span class="mission-check">✓ Conseguida</span>' : ''}</header>
         ${progress}
         <p class="mission-note">${note}</p>
         <label class="mission-edit"><span>Objetivo de ${st.year}</span>
-          <div class="suffix-input"><input type="text" inputmode="decimal" autocomplete="off" data-goal="${m.key}" value="${target ? toField(target) : ''}" placeholder="Sin objetivo"><span>${m.unit}</span></div>
+          <div class="suffix-input"><input type="text" inputmode="decimal" autocomplete="off" data-goal="${esc(m.key)}" value="${target ? toField(target) : ''}" placeholder="Sin objetivo"><span>${esc(m.unit)}</span></div>
         </label>
       </article>`;
     }).join('');
-    const active = MISSIONS.filter(m => goals[m.key]).length;
+    const active = defs.filter(m => goals[m.key]).length;
     $('#missions-summary').textContent = active
       ? `${done.length} de ${active} ${active === 1 ? 'misión conseguida' : 'misiones conseguidas'} en ${st.year}`
       : `Aún no tienes misiones en ${st.year}. Escribe un objetivo en cualquiera de ellas.`;
@@ -773,7 +886,8 @@
   $('#missions').addEventListener('change', e => {
     const input = e.target.closest('[data-goal]');
     if (!input) return;
-    const m = MISSIONS.find(x => x.key === input.dataset.goal);
+    const m = missionDefs().find(x => x.key === input.dataset.goal);
+    if (!m) return;
     const raw = input.value.trim();
     try {
       if (raw === '') {
@@ -792,12 +906,8 @@
   });
 
   /* =========================================================
-     IMAGEN PARA HISTORIAS (deporte y lectura por separado)
+     IMAGEN PARA HISTORIAS (una por club, con el nombre del club)
      ========================================================= */
-  const SHARE = {
-    sport:   { name: 'deporte', word: 'DEPORTE', unit: 'horas de deporte',  a: '#00b3ff', b: '#00f0ff', glow: '0,179,255',  glow2: '255,43,214' },
-    reading: { name: 'lectura', word: 'LECTURA', unit: 'horas de lectura', a: '#d14bff', b: '#ff2bd6', glow: '209,75,255', glow2: '0,240,255' }
-  };
   const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif';
   let shareState = null;
 
@@ -812,25 +922,32 @@
     ctx.closePath();
   }
 
-  // Devuelve un canvas 1080x1920 con la semana de la fecha de referencia, o null si no hay horas.
-  function buildShareCard(kind, st, back = 0) {
-    const cfg = SHARE[kind];
+  const slug = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'club';
+  const unitWord = u => (u === 'h' ? 'horas' : u === '€' ? 'euros' : u);
+
+  // Devuelve un canvas 1080x1920 con la semana de la fecha de referencia, o null si no hay datos.
+  function buildShareCard(club, st, back = 0) {
+    const cfg = colorOf(club);
+    const media = club.mode === 'media';
     const mon = mondayOf(addDays(st.ref, -7 * back));
-    const vals = Array.from({ length: 7 }, (_, i) => {
-      const d = addDays(mon, i);
-      const e = Store.get(d);
-      return { date: d, v: e ? num(e[kind]) : 0 };
+    const weekVals = start => Array.from({ length: 7 }, (_, i) => {
+      const d = addDays(start, i);
+      return { date: d, v: num(entryVal(Store.get(d), club.id)) };
     });
-    const total = round2(vals.reduce((s, x) => s + x.v, 0));
+    const agg = vals => {
+      const withData = vals.filter(x => x.v > 0);
+      const sum = round2(vals.reduce((s, x) => s + x.v, 0));
+      return media ? (withData.length ? round2(sum / withData.length) : 0) : sum;
+    };
+    const vals = weekVals(mon);
+    const total = agg(vals);
     if (total <= 0) return null;
-    const prevTotal = round2(Array.from({ length: 7 }, (_, i) => {
-      const e = Store.get(addDays(mon, i - 7));
-      return e ? num(e[kind]) : 0;
-    }).reduce((s, v) => s + v, 0));
+    const prevTotal = agg(weekVals(addDays(mon, -7)));
     const active = vals.filter(x => x.v > 0).length;
     const sun = addDays(mon, 6);
     const short = s => { const d = parseYmd(s); return `${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}`; };
     const range = `${short(mon)} – ${short(sun)} ${sun.slice(0, 4)}`;
+    const uw = unitWord(club.unit);
 
     const W = 1080, H = 1920;
     const cv = document.createElement('canvas');
@@ -864,13 +981,18 @@
     };
 
     text('DAYSCORE', 120, 330, `700 38px ${FONT}`, '#9a9cc8', 'left');
-    text('MI SEMANA DE', 540, 450, `600 44px ${FONT}`, '#9a9cc8');
+    text('MI SEMANA EN EL CLUB', 540, 450, `600 44px ${FONT}`, '#9a9cc8');
 
-    // Título con degradado
+    // Nombre del club con degradado (se encoge si es largo)
     const tg = ctx.createLinearGradient(200, 0, 880, 0);
     tg.addColorStop(0, cfg.a); tg.addColorStop(1, cfg.b);
+    let title = club.name.toUpperCase();
+    let tsize = 150;
+    ctx.font = `800 ${tsize}px ${FONT}`;
+    while (ctx.measureText(title).width > 840 && tsize > 60) { tsize -= 6; ctx.font = `800 ${tsize}px ${FONT}`; }
+    while (ctx.measureText(title).width > 840 && title.length > 3) title = title.slice(0, -2).trimEnd() + '…';
     ctx.shadowColor = cfg.a; ctx.shadowBlur = 30;
-    text(cfg.word, 540, 580, `800 150px ${FONT}`, tg);
+    text(title, 540, 580, `800 ${tsize}px ${FONT}`, tg);
     ctx.shadowBlur = 0;
 
     text(range, 540, 655, `500 42px ${FONT}`, '#eef0ff');
@@ -883,13 +1005,16 @@
     ctx.shadowColor = cfg.a; ctx.shadowBlur = 60;
     text(big, 540, 950, `800 ${size}px ${FONT}`, '#ffffff');
     ctx.shadowBlur = 0;
-    text(cfg.unit, 540, 1080, `600 50px ${FONT}`, '#9a9cc8');
+    let unitLine = media ? `${uw} de media por día` : uw;
+    ctx.font = `600 50px ${FONT}`;
+    while (ctx.measureText(unitLine).width > 840 && unitLine.length > 3) unitLine = unitLine.slice(0, -2).trimEnd() + '…';
+    text(unitLine, 540, 1080, `600 50px ${FONT}`, '#9a9cc8');
 
     // Comparación con la semana anterior
     if (prevTotal > 0) {
       const diff = round2(total - prevTotal);
       if (diff === 0) text('Igual que la semana pasada', 540, 1140, `600 38px ${FONT}`, '#9a9cc8');
-      else text(`${diff > 0 ? '▲' : '▼'} ${nf2.format(Math.abs(diff))} h ${diff > 0 ? 'más' : 'menos'} que la semana pasada`, 540, 1140, `600 38px ${FONT}`, diff > 0 ? '#7dff5a' : '#ff8a00');
+      else text(`${diff > 0 ? '▲' : '▼'} ${nf2.format(Math.abs(diff))} ${club.unit} ${diff > 0 ? 'más' : 'menos'} que la semana pasada`, 540, 1140, `600 38px ${FONT}`, diff > 0 ? '#7dff5a' : '#ff8a00');
     }
 
     // Barras lunes a domingo
@@ -917,11 +1042,14 @@
     text(`${active} de 7 días activos`, 540, 1585, `600 42px ${FONT}`, '#eef0ff');
 
     // Misión anual (si existe)
-    const goal = Store.goalsFor(st.year)[kind];
+    const goal = Store.goalsFor(st.year)[club.id];
     if (goal) {
-      const value = st.total[kind];
+      const value = clubVal(club, st.total) || 0;
       const pct = Math.min(1, value / goal);
-      text(`Misión ${st.year}: ${nf2.format(value)} de ${nf2.format(goal)} h`, 540, 1632, `600 36px ${FONT}`, '#9a9cc8');
+      let mline = `Misión ${st.year}: ${nf2.format(value)} de ${nf2.format(goal)} ${club.unit}`;
+      ctx.font = `600 36px ${FONT}`;
+      while (ctx.measureText(mline).width > 840 && mline.length > 3) mline = mline.slice(0, -2).trimEnd() + '…';
+      text(mline, 540, 1632, `600 36px ${FONT}`, '#9a9cc8');
       rrect(ctx, 140, 1646, 800, 18, 9);
       ctx.fillStyle = '#2a2a4a'; ctx.fill();
       if (pct > 0) {
@@ -934,24 +1062,26 @@
         ctx.shadowBlur = 0;
       }
     }
-    return { canvas: cv, name: `dayscore-${cfg.name}-${mon}.png` };
+    return { canvas: cv, name: `dayscore-${slug(club.name)}-${mon}.png` };
   }
 
-  function openShare(kind, back = 0, auto = true) {
+  function openShare(clubId, back = 0, auto = true) {
+    const club = Store.club(clubId);
+    if (!club) return;
     const st = computeYear(state.year);
-    let card = buildShareCard(kind, st, back);
-    // Si esta semana aún no tiene horas pero la anterior sí, enseña la anterior.
-    if (!card && back === 0 && auto) { card = buildShareCard(kind, st, 1); if (card) back = 1; }
-    if (!card) { toast(`No hay horas de ${SHARE[kind].name} registradas en esa semana`); return; }
+    let card = buildShareCard(club, st, back);
+    // Si esta semana aún no tiene datos pero la anterior sí, enseña la anterior.
+    if (!card && back === 0 && auto) { card = buildShareCard(club, st, 1); if (card) back = 1; }
+    if (!card) { toast(`No hay datos de «${club.name}» en esa semana`); return; }
     const thisLabel = st.isCurrent ? 'Esta semana' : 'Última semana';
     card.canvas.toBlob(blob => {
       if (!blob) { toast('No se ha podido crear la imagen'); return; }
       if (shareState) URL.revokeObjectURL(shareState.url);
       const file = new File([blob], card.name, { type: 'image/png' });
-      shareState = { kind, back, file, url: URL.createObjectURL(blob) };
+      shareState = { kind: clubId, back, file, url: URL.createObjectURL(blob) };
       const canShare = !!(navigator.canShare && navigator.canShare({ files: [file] }));
       $('#dialog-body').innerHTML = `
-        <div class="dlg-head"><h2>Tu semana de ${SHARE[kind].name}</h2></div>
+        <div class="dlg-head"><h2>Tu semana en ${esc(club.name)}</h2></div>
         <div class="seg">
           <button type="button" class="${back === 0 ? 'on' : ''}" data-week="0">${thisLabel}</button>
           <button type="button" class="${back === 1 ? 'on' : ''}" data-week="1">Semana anterior</button>
@@ -963,7 +1093,7 @@
           <button type="button" class="btn ${canShare ? '' : 'dark'}" data-download>Descargar</button>
           ${canShare ? '<button type="button" class="btn dark" data-share-go>Compartir</button>' : ''}
         </div>`;
-      if (!dialog.open) { if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open', ''); }
+      openDialog();
     }, 'image/png');
   }
 
@@ -994,10 +1124,270 @@
   });
 
   /* =========================================================
+     CLUBES (sin servidor): un club es un contador personalizado.
+     Se comparte con un código de invitación que lleva solo la configuración
+     (nombre, unidad, color, modo). Los datos de cada persona nunca salen de su dispositivo.
+     ========================================================= */
+  const IDEAS = [
+    { name: 'Deporte', unit: 'h',  color: 'cyan',   mode: 'sumar' },
+    { name: 'Lectura', unit: 'h',  color: 'violet', mode: 'sumar' },
+    { name: 'Ahorro',  unit: '€',  color: 'green',  mode: 'sumar' },
+    { name: 'Ciclismo', unit: 'km', color: 'orange', mode: 'sumar' },
+    { name: 'Sueño',   unit: 'h',  color: 'blue',   mode: 'media' },
+    { name: 'Pasos',   unit: 'pasos', color: 'pink', mode: 'sumar' }
+  ];
+  const cleanText = (s, max) => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+  function encodeInvite(club) {
+    const json = JSON.stringify({ i: club.id, n: club.name, u: club.unit, c: club.color, m: club.mode });
+    const bin = String.fromCharCode(...new TextEncoder().encode(json));
+    return 'DS1.' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  // Lee un código de invitación y devuelve la configuración ya limpia, o lanza un error legible.
+  function decodeInvite(input) {
+    const raw = String(input || '').slice(0, 4000);
+    const m = raw.match(/DS1\.[A-Za-z0-9_-]+/);
+    if (!m) throw new Error('Ese código no es válido. Debe empezar por DS1.');
+    let b = m[0].slice(4).replace(/-/g, '+').replace(/_/g, '/');
+    while (b.length % 4) b += '=';
+    let o;
+    try {
+      const bytes = Uint8Array.from(atob(b), ch => ch.charCodeAt(0));
+      o = JSON.parse(new TextDecoder().decode(bytes));
+    } catch { throw new Error('El código está incompleto o dañado. Cópialo de nuevo entero.'); }
+    if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('El código no es válido.');
+    const name = cleanText(o.n, 30), unit = cleanText(o.u, 8);
+    if (!name || !unit) throw new Error('El código no es válido.');
+    return {
+      id: typeof o.i === 'string' && /^[a-z0-9]{6,20}$/.test(o.i) ? o.i : null,
+      name, unit,
+      color: Object.prototype.hasOwnProperty.call(PALETTE, o.c) ? o.c : 'cyan',
+      mode: o.m === 'media' ? 'media' : 'sumar'
+    };
+  }
+
+  const tooMany = () => new Error(`Puedes tener como máximo ${MAX_CLUBS} clubes activos. Archiva alguno para añadir otro.`);
+
+  function addClub(def) {
+    const active = Store.activeClubs();
+    const same = Store.clubs.find(c => (def.id && c.id === def.id) || (c.name.toLowerCase() === def.name.toLowerCase() && c.unit === def.unit));
+    if (same) {
+      if (!same.archived) throw new Error('Ya tienes este club.');
+      if (active.length >= MAX_CLUBS) throw tooMany();
+      Store.saveClubs(Store.clubs.map(c => (c === same ? { ...c, archived: false } : c)));
+      return same;
+    }
+    if (active.length >= MAX_CLUBS) throw tooMany();
+    let id = def.id && !Store.club(def.id) ? def.id : newId();
+    while (Store.club(id)) id = newId();
+    const club = { id, name: def.name, unit: def.unit, color: def.color, mode: def.mode, archived: false, createdAt: new Date().toISOString() };
+    Store.saveClubs([...Store.clubs, club]);
+    return club;
+  }
+
+  function afterClubsChange() {
+    buildCounters();
+    render();
+  }
+
+  function renderClubes() {
+    const act = Store.activeClubs();
+    const arch = Store.clubs.filter(c => c.archived);
+    $('#clubs-summary').textContent = `${act.length} de ${MAX_CLUBS} clubes activos`;
+    $('#clubs').innerHTML = act.length ? act.map(c => `
+      <article class="card club" style="--mc: ${colorOf(c).a}">
+        <header><h2><i></i>${esc(c.name)}</h2><span class="club-tag">${esc(c.unit)} · ${c.mode === 'media' ? 'media' : 'suma'}</span></header>
+        <div class="club-actions">
+          <button type="button" class="btn" data-club-invite="${esc(c.id)}">Invitar</button>
+          <button type="button" class="btn" data-club-edit="${esc(c.id)}">Editar</button>
+          <button type="button" class="link-btn" data-club-archive="${esc(c.id)}">Archivar</button>
+        </div>
+      </article>`).join('') : '<div class="empty">Aún no tienes clubes. Crea uno o únete con un código.</div>';
+    $('#clubs-archived').innerHTML = arch.length ? `
+      <h2 class="section-title">Archivados</h2>
+      ${arch.map(c => `<article class="card club archived" style="--mc: ${colorOf(c).a}">
+        <header><h2><i></i>${esc(c.name)}</h2><span class="club-tag">${esc(c.unit)}</span></header>
+        <p class="muted">Tus datos se conservan. Reactívalo para volver a usarlo.</p>
+        <div class="club-actions"><button type="button" class="btn" data-club-restore="${esc(c.id)}">Reactivar</button></div>
+      </article>`).join('')}` : '';
+  }
+
+  function openDialog() {
+    if (dialog.open) return;
+    if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open', '');
+  }
+
+  function openClubForm(id) {
+    const c = id ? Store.club(id) : null;
+    const v = c || { name: '', unit: '', color: 'cyan', mode: 'sumar' };
+    $('#dialog-body').innerHTML = `
+      <form data-club-form="${c ? esc(c.id) : ''}" novalidate>
+        <div class="dlg-head"><h2>${c ? 'Editar club' : 'Crear club'}</h2></div>
+        ${c ? '' : `<p class="muted small">Elige una idea o escribe la tuya:</p>
+        <div class="chips ideas">${IDEAS.map((i, n) => `<button type="button" class="chip btn-chip" data-idea="${n}">${esc(i.name)} · ${esc(i.unit)}</button>`).join('')}</div>`}
+        <label class="label" for="cf-name">Nombre del club</label>
+        <input id="cf-name" class="text-input" type="text" maxlength="30" autocomplete="off" placeholder="Ej.: Deportistas Valencia" value="${esc(v.name)}">
+        <div class="two">
+          <div><label class="label" for="cf-unit">Unidad</label>
+            <input id="cf-unit" class="text-input" type="text" maxlength="8" autocomplete="off" placeholder="h, km, €…" value="${esc(v.unit)}"></div>
+          <div><label class="label" for="cf-mode">Cómo se cuenta</label>
+            <select id="cf-mode" class="text-input"><option value="sumar" ${v.mode === 'sumar' ? 'selected' : ''}>Suma (se acumula)</option><option value="media" ${v.mode === 'media' ? 'selected' : ''}>Media por día</option></select></div>
+        </div>
+        <span class="label">Color</span>
+        <div class="swatches">${Object.entries(PALETTE).map(([k, p]) => `<label class="swatch" title="${p.name}"><input type="radio" name="cf-color" value="${k}" ${v.color === k ? 'checked' : ''}><i style="background:${p.a};box-shadow:0 0 12px ${p.a}"></i><span class="sr">${p.name}</span></label>`).join('')}</div>
+        <p class="muted small">Suma: horas, km, euros… Media: sueño, peso, ánimo… Lo que apuntes es solo tuyo y se queda en tu dispositivo.</p>
+        <p class="form-error" id="cf-error" role="alert"></p>
+        <div class="dlg-actions">
+          <button type="button" class="btn" data-close>Cancelar</button>
+          <button type="submit" class="btn dark">${c ? 'Guardar' : 'Crear club'}</button>
+        </div>
+      </form>`;
+    openDialog();
+  }
+
+  function saveClubForm(f) {
+    const err = msg => { $('#cf-error').textContent = msg; };
+    const name = cleanText($('#cf-name').value, 30);
+    const unit = cleanText($('#cf-unit').value, 8);
+    const checked = f.querySelector('input[name="cf-color"]:checked');
+    const color = checked && PALETTE[checked.value] ? checked.value : 'cyan';
+    const mode = $('#cf-mode').value === 'media' ? 'media' : 'sumar';
+    if (!name) return err('Escribe un nombre para el club.');
+    if (!unit) return err('Escribe una unidad (por ejemplo h, km o €).');
+    const id = f.dataset.clubForm;
+    try {
+      if (id) {
+        if (Store.clubs.some(c => c.id !== id && c.name.toLowerCase() === name.toLowerCase() && c.unit === unit)) return err('Ya tienes un club con ese nombre y unidad.');
+        Store.saveClubs(Store.clubs.map(c => (c.id === id ? { ...c, name, unit, color, mode } : c)));
+        toast('Club actualizado ✓');
+      } else {
+        addClub({ id: null, name, unit, color, mode });
+        toast('Club creado ✓');
+      }
+    } catch (e) { return err(e.message || 'No se ha podido guardar.'); }
+    closeDialog();
+    afterClubsChange();
+  }
+
+  function openJoinForm() {
+    $('#dialog-body').innerHTML = `
+      <form data-join-form novalidate>
+        <div class="dlg-head"><h2>Unirme con código</h2></div>
+        <p class="muted small">Pega el código que te ha pasado el creador del club (empieza por DS1.). El código solo trae el nombre, la unidad y el color: tus datos no se comparten con nadie.</p>
+        <label class="label" for="join-code">Código de invitación</label>
+        <textarea id="join-code" rows="3" placeholder="DS1.…" autocomplete="off" spellcheck="false"></textarea>
+        <p class="form-error" id="cf-error" role="alert"></p>
+        <div class="dlg-actions">
+          <button type="button" class="btn" data-close>Cancelar</button>
+          <button type="submit" class="btn dark">Continuar</button>
+        </div>
+      </form>`;
+    openDialog();
+  }
+
+  let pendingJoin = null;
+  function previewJoin() {
+    let def;
+    try { def = decodeInvite($('#join-code').value); } catch (e) { $('#cf-error').textContent = e.message; return; }
+    pendingJoin = def;
+    $('#dialog-body').innerHTML = `
+      <div class="dlg-head"><h2>Unirte al club</h2></div>
+      <article class="card club" style="--mc: ${PALETTE[def.color].a}; margin-top:14px">
+        <header><h2><i></i>${esc(def.name)}</h2><span class="club-tag">${esc(def.unit)} · ${def.mode === 'media' ? 'media' : 'suma'}</span></header>
+        <p class="muted small" style="margin:0">Se añadirá como un contador más en tu pantalla de Inicio. Lo que apuntes seguirá siendo solo tuyo.</p>
+      </article>
+      <p class="form-error" id="cf-error" role="alert"></p>
+      <div class="dlg-actions">
+        <button type="button" class="btn" data-close>Cancelar</button>
+        <button type="button" class="btn dark" data-join-confirm>Unirme</button>
+      </div>`;
+  }
+
+  function confirmJoin() {
+    if (!pendingJoin) return;
+    try { addClub(pendingJoin); } catch (e) { $('#cf-error').textContent = e.message; return; }
+    pendingJoin = null;
+    closeDialog();
+    afterClubsChange();
+    toast('Te has unido al club ✓');
+  }
+
+  function inviteText(c) {
+    return `Únete a mi club «${c.name}» en DayScore. Abre Clubes → Unirme con código y pega esto:\n${encodeInvite(c)}`;
+  }
+  function openInvite(id) {
+    const c = Store.club(id);
+    if (!c) return;
+    $('#dialog-body').innerHTML = `
+      <div class="dlg-head"><h2>Invitar a «${esc(c.name)}»</h2></div>
+      <p class="muted small">Envía este código a quien quieras. Al pegarlo en su DayScore tendrá el mismo contador. No se comparte ningún dato tuyo.</p>
+      <textarea id="invite-code" rows="4" readonly spellcheck="false">${esc(inviteText(c))}</textarea>
+      <div class="dlg-actions">
+        <button type="button" class="btn" data-close>Cerrar</button>
+        <button type="button" class="btn ${navigator.share ? '' : 'dark'}" data-copy-code>Copiar</button>
+        ${navigator.share ? `<button type="button" class="btn dark" data-share-invite="${esc(c.id)}">Compartir</button>` : ''}
+      </div>`;
+    openDialog();
+  }
+
+  async function copyInvite() {
+    const ta = $('#invite-code');
+    if (!ta) return;
+    try { await navigator.clipboard.writeText(ta.value); }
+    catch { ta.focus(); ta.select(); try { document.execCommand('copy'); } catch { /* el usuario puede copiar a mano */ } }
+    toast('Código copiado ✓');
+  }
+
+  document.addEventListener('click', e => {
+    const t = e.target;
+    if (!t.closest) return;
+    const q = sel => t.closest(sel);
+    if (q('[data-club-new]')) openClubForm(null);
+    else if (q('[data-club-join]')) openJoinForm();
+    else if (q('[data-club-edit]')) openClubForm(q('[data-club-edit]').dataset.clubEdit);
+    else if (q('[data-club-invite]')) openInvite(q('[data-club-invite]').dataset.clubInvite);
+    else if (q('[data-club-archive]')) {
+      const c = Store.club(q('[data-club-archive]').dataset.clubArchive);
+      if (c && confirm(`¿Archivar el club «${c.name}»?\n\nDejará de aparecer en tus contadores, pero tus datos se conservan y puedes reactivarlo cuando quieras.`)) {
+        try { Store.saveClubs(Store.clubs.map(x => (x === c ? { ...x, archived: true } : x))); afterClubsChange(); toast('Club archivado'); }
+        catch { toast('No se ha podido guardar'); }
+      }
+    } else if (q('[data-club-restore]')) {
+      const c = Store.club(q('[data-club-restore]').dataset.clubRestore);
+      if (c) { try { addClub(c); afterClubsChange(); toast('Club reactivado ✓'); } catch (err) { toast(err.message); } }
+    }
+  });
+
+  // Acciones dentro del diálogo (formularios y botones de los clubes)
+  dialog.addEventListener('click', e => {
+    const idea = e.target.closest('[data-idea]');
+    if (idea) {
+      const i = IDEAS[Number(idea.dataset.idea)];
+      $('#cf-name').value = i.name; $('#cf-unit').value = i.unit; $('#cf-mode').value = i.mode;
+      const r = dialog.querySelector(`input[name="cf-color"][value="${i.color}"]`); if (r) r.checked = true;
+    }
+    if (e.target.closest('[data-join-confirm]')) confirmJoin();
+    if (e.target.closest('[data-copy-code]')) copyInvite();
+    const si = e.target.closest('[data-share-invite]');
+    if (si) {
+      const c = Store.club(si.dataset.shareInvite);
+      if (c) navigator.share({ title: 'Club en DayScore', text: inviteText(c) }).catch(() => {});
+    }
+  });
+  dialog.addEventListener('submit', e => {
+    const f = e.target;
+    if (!f.matches) return;
+    e.preventDefault();
+    if (f.matches('[data-club-form]')) saveClubForm(f);
+    else if (f.matches('[data-join-form]')) previewJoin();
+  });
+
+  /* =========================================================
      Exportar / importar copia de seguridad
      ========================================================= */
   $('#export-btn').addEventListener('click', () => {
-    const payload = { app: 'DayScore', version: 1, exportedAt: new Date().toISOString(), days: Store.days, goals: Store.goals };
+    const payload = { app: 'DayScore', version: 2, exportedAt: new Date().toISOString(), clubs: Store.clubs, days: Store.days, goals: Store.goals };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1017,39 +1407,56 @@
     return round2(max != null ? Math.min(n, max) : n);
   }
 
-  function validateBackup(obj) {
-    const src = obj && typeof obj === 'object' ? (obj.days && typeof obj.days === 'object' ? obj.days : null) : null;
-    if (!src) throw new Error('El archivo no es una copia de DayScore válida.');
-    const out = {};
-    for (const [date, e] of Object.entries(src)) {
-      if (!isValidYmd(date) || !e || typeof e !== 'object') continue;
-      let score = typeof e.score === 'number' ? e.score : (e.score != null && e.score !== '' ? Number(e.score) : null);
-      score = Number.isFinite(score) ? Math.min(100, Math.max(0, Math.round(score))) : null;
-      out[date] = {
-        score,
-        text: typeof e.text === 'string' ? e.text : '',
-        sport: cleanNumber(e.sport, 24),
-        reading: cleanNumber(e.reading, 24),
-        money: cleanNumber(e.money, null),
-        updatedAt: typeof e.updatedAt === 'string' ? e.updatedAt : new Date().toISOString()
-      };
+  function validateClubs(src) {
+    const out = [], seen = new Set();
+    if (!Array.isArray(src)) return out;
+    for (const c of src) {
+      if (!c || typeof c !== 'object') continue;
+      const id = typeof c.id === 'string' && /^[A-Za-z0-9-]{1,24}$/.test(c.id) ? c.id : null;
+      const name = cleanText(c.name, 30), unit = cleanText(c.unit, 8);
+      if (!id || seen.has(id) || !name || !unit) continue;
+      seen.add(id);
+      out.push({
+        id, name, unit,
+        color: Object.prototype.hasOwnProperty.call(PALETTE, c.color) ? c.color : 'cyan',
+        mode: c.mode === 'media' ? 'media' : 'sumar',
+        archived: c.archived === true,
+        createdAt: typeof c.createdAt === 'string' ? c.createdAt : new Date().toISOString()
+      });
     }
+    // Nunca más clubes activos que el máximo
+    let n = 0;
+    out.forEach(c => { if (!c.archived && ++n > MAX_CLUBS) c.archived = true; });
     return out;
   }
 
-  function validateGoals(src) {
+  function validateGoals(src, keys) {
     const out = {};
     if (!src || typeof src !== 'object') return out;
     for (const [y, g] of Object.entries(src)) {
       if (!/^\d{4}$/.test(y) || !g || typeof g !== 'object') continue;
       const o = {};
-      for (const m of MISSIONS) {
-        const v = Number(g[m.key]);
-        if (Number.isFinite(v) && v > 0) o[m.key] = round2(Math.min(v, m.max));
+      for (const k of keys) {
+        const v = Number(g[k]);
+        const max = k === 'days' ? 366 : k === 'avg' ? 100 : 1e9;
+        if (Number.isFinite(v) && v > 0) o[k] = round2(Math.min(v, max));
       }
       if (Object.keys(o).length) out[y] = o;
     }
     return out;
+  }
+
+  // Acepta copias de la versión 1 (deporte/lectura/dinero) y de la versión 2 (con clubes).
+  function parseBackup(obj) {
+    if (!obj || typeof obj !== 'object' || !obj.days || typeof obj.days !== 'object') throw new Error('El archivo no es una copia de DayScore válida.');
+    if (Array.isArray(obj.clubs)) {
+      const clubs = validateClubs(obj.clubs);
+      const ids = new Set(clubs.map(c => c.id));
+      const days = cleanDays(obj.days, ids, false);
+      const goals = validateGoals(obj.goals, new Set([...ids, 'days', 'avg']));
+      return { days, clubs, goals };
+    }
+    return legacyConvert(obj.days, obj.goals);
   }
 
   $('#import-input').addEventListener('change', async ev => {
@@ -1058,15 +1465,14 @@
     if (!file) return;
     try {
       const parsed = JSON.parse(await file.text());
-      const data = validateBackup(parsed);
-      const goals = parsed && parsed.goals ? validateGoals(parsed.goals) : null;
-      const n = Object.keys(data).length;
+      const data = parseBackup(parsed);
+      const n = Object.keys(data.days).length;
       const current = Object.keys(Store.days).length;
-      const msg = `La copia contiene ${n} días registrados.\n\nAl importarla se sustituirán los ${current} días que tienes ahora en este dispositivo. ¿Continuar?`;
+      const msg = `La copia contiene ${n} días registrados y ${data.clubs.length} clubes.\n\nAl importarla se sustituirán los ${current} días y los clubes que tienes ahora en este dispositivo. ¿Continuar?`;
       if (!confirm(msg)) return;
-      Store.replaceAll(data);
-      if (goals) Store.replaceGoals(goals);
+      Store.replaceAllData(data);
       state.dirty = false;
+      buildCounters();
       loadForm(state.homeDate);
       render();
       toast(`Copia importada: ${n} días ✓`);
@@ -1080,9 +1486,11 @@
      ========================================================= */
   renderLegend();
   Store.load();
+  buildCounters();
   loadForm(state.homeDate);
   window.addEventListener('hashchange', route);
   route();
+  if (Store.migrated) toast('Tus contadores ahora son clubes: Deporte, Lectura y Dinero ✓');
 
   // Si la app se queda abierta y cambia el día, actualiza la fecha de hoy.
   document.addEventListener('visibilitychange', () => {
