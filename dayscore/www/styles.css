@@ -368,7 +368,9 @@ body::before {
     radial-gradient(55% 45% at 100% 25%, rgba(0, 240, 255, .22), transparent 70%),
     radial-gradient(70% 50% at 50% 100%, rgba(120, 60, 255, .28), transparent 70%);
 }
-.topbar { background: rgba(7, 7, 15, .6); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+/* El desenfoque solo en pantallas grandes: en móvil rompe la barra de pestañas fija de abajo */
+.topbar { background: rgba(7, 7, 15, .6); }
+@media (min-width: 760px) { .topbar { backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); } }
 
 /* ===== Clubes ===== */
 .counters { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
