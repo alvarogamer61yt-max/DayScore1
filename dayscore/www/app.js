@@ -452,10 +452,11 @@
   function updateStatus() {
     const e = Store.get(state.homeDate);
     const st = $('#entry-status');
-    st.textContent = e ? 'Registrado · puedes editarlo' : (state.homeDate === todayStr() ? 'Hoy' : 'Sin registrar');
+    const ad = needsAd(state.homeDate);
+    st.textContent = e ? 'Registrado · puedes editarlo' : (state.homeDate === todayStr() ? 'Hoy' : (ad ? 'Día pasado · verás un anuncio al guardar' : 'Sin registrar'));
     st.classList.toggle('saved', !!e);
     $('#delete-btn').hidden = !e;
-    $('#save-btn').textContent = e ? 'Guardar cambios' : 'Guardar día';
+    $('#save-btn').textContent = e ? 'Guardar cambios' : (ad ? 'Ver anuncio y guardar' : 'Guardar día');
   }
 
   function setHomeDate(date) {
@@ -492,7 +493,7 @@
     return { value: round2(v) };
   }
 
-  form.addEventListener('submit', e => {
+  form.addEventListener('submit', async e => {
     e.preventDefault();
     clearErrors();
     const existing = Store.get(state.homeDate);
@@ -519,8 +520,15 @@
       updatedAt: new Date().toISOString()
     };
     const existed = !!existing;
+    const date = state.homeDate;
+    if (needsAd(date)) {
+      const ok = await Ads.showRewarded(`Mira esto unos segundos para poder guardar el ${shortDate(date)}.`);
+      if (!ok) { toast('Para guardar un día pasado hay que completar el anuncio'); return; }
+      closeDialog();
+      if (state.homeDate !== date) return;
+    }
     try {
-      Store.put(state.homeDate, entry);
+      Store.put(date, entry);
     } catch (err) {
       $('#form-error').textContent = 'No se ha podido guardar. Puede que el almacenamiento del navegador esté lleno o bloqueado.';
       return;
@@ -567,7 +575,6 @@
     const st = computeYear(y);
     $('#summary-title').textContent = `Resumen de ${y}`;
     const sk = computeStreaks();
-    renderRecoverBox();
     const streakNote = sk.current === 0 ? 'Registra hoy para empezar' : (sk.doneToday ? 'seguidos' : 'Registra hoy para no perderla');
     $('#home-summary').innerHTML =
       miniStat('🔥 Racha actual', plural(sk.current, 'día', 'días'), streakNote) +
@@ -1146,13 +1153,13 @@
   let adResolve = null, adTimer = null;
   const admobPlugin = () => (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AdMob) || null;
 
-  function showHouseAd(length) {
+  function showHouseAd(msg) {
     return new Promise(resolve => {
       adResolve = resolve;
       let left = AD_WAIT;
       $('#dialog-body').innerHTML = `
-        <div class="dlg-head"><h2>Recupera tu racha</h2></div>
-        <p class="muted small">Publicidad propia · Mira esto unos segundos y recupera tu racha de ${length} días.</p>
+        <div class="dlg-head"><h2>Añadir un día pasado</h2></div>
+        <p class="muted small">Publicidad propia · ${esc(msg)}</p>
         <article class="book-ad">
           <img src="${esc(BOOK.img)}" alt="Portada de ${esc(BOOK.title)}" width="110">
           <div><strong>${esc(BOOK.title)}</strong><p>${esc(BOOK.blurb)}</p>
@@ -1167,7 +1174,7 @@
       clearInterval(adTimer);
       adTimer = setInterval(() => {
         left--;
-        if (left <= 0) { clearInterval(adTimer); btn.disabled = false; btn.textContent = 'Recuperar mi racha'; }
+        if (left <= 0) { clearInterval(adTimer); btn.disabled = false; btn.textContent = 'Guardar este día'; }
         else btn.textContent = `Espera ${left}…`;
       }, 1000);
     });
@@ -1193,7 +1200,7 @@
       } catch (e) { console.error('AdMob no se pudo iniciar', e); }
     },
     // Devuelve true si el usuario ha completado el anuncio (y por tanto gana la recompensa).
-    async showRewarded(length) {
+    async showRewarded(msg) {
       if (AD_PROVIDER === 'admob') {
         const A = admobPlugin();
         if (!A || !this.ready) { toast('Anuncio no disponible ahora. Inténtalo más tarde.'); return false; }
@@ -1203,53 +1210,15 @@
           return !!reward;
         } catch (e) { console.error(e); toast('No se ha podido mostrar el anuncio'); return false; }
       }
-      return showHouseAd(length);
+      return showHouseAd(msg);
     }
   };
 
-  // Racha perdida: ayer sin registrar, pero antes había una racha de 2 o más días.
-  const RECOVERIES_PER_MONTH = 1;
-  function lostStreak() {
-    const t = todayStr();
-    const y = addDays(t, -1);
-    if (Store.days[y]) return null;
-    let run = 0, d = addDays(t, -2);
-    while (Store.days[d]) { run++; d = addDays(d, -1); }
-    return run >= 2 ? { date: y, length: run } : null;
-  }
-  const recoveriesThisMonth = () => {
-    const m = todayStr().slice(0, 7);
-    return Object.keys(Store.days).filter(k => k.slice(0, 7) === m && Store.days[k].recovered === true).length;
-  };
+  // Días pasados: hoy y ayer se rellenan gratis. Un día más antiguo SIN registro obliga a ver un anuncio
+  // (una vez por cada día). Editar un día que ya tiene registro es siempre gratis.
+  const FREE_DAYS_BACK = 1;
+  const needsAd = date => date < addDays(todayStr(), -FREE_DAYS_BACK) && !Store.get(date);
 
-  function renderRecoverBox() {
-    const box = $('#recover-box');
-    const ls = lostStreak();
-    if (!ls) { box.innerHTML = ''; return; }
-    if (recoveriesThisMonth() >= RECOVERIES_PER_MONTH) {
-      box.innerHTML = `<p class="recover muted small">Perdiste una racha de ${ls.length} días. Este mes ya has usado tu recuperación.</p>`;
-      return;
-    }
-    box.innerHTML = `<div class="recover"><strong>💔 Has perdido una racha de ${ls.length} días</strong>
-      <p class="muted small">Puedes recuperarla una vez al mes viendo un anuncio corto.</p>
-      <button type="button" class="btn dark-btn" data-recover>Recuperar mi racha</button></div>`;
-  }
-
-  async function recoverStreak() {
-    const ls = lostStreak();
-    if (!ls || recoveriesThisMonth() >= RECOVERIES_PER_MONTH) { renderRecoverBox(); return; }
-    const ok = await Ads.showRewarded(ls.length);
-    if (!ok) { toast('No se ha completado el anuncio'); return; }
-    closeDialog();
-    const again = lostStreak();
-    if (!again || again.date !== ls.date) return;
-    try { Store.put(ls.date, { score: null, text: '', v: {}, recovered: true, updatedAt: new Date().toISOString() }); }
-    catch { toast('No se ha podido guardar'); return; }
-    renderHomeSummary();
-    updateStatus();
-    toast('Racha recuperada 🔥');
-  }
-  document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-recover]')) recoverStreak(); });
   dialog.addEventListener('click', e => { if (e.target.closest('[data-ad-done]')) endHouseAd(true); });
 
   /* =========================================================
