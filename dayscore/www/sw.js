@@ -1,12 +1,13 @@
 /* DayScore — service worker: permite usar la app sin conexión.
    Si cambias algún archivo, sube el número de versión para que se actualice. */
-const CACHE = 'dayscore-v8';
+const CACHE = 'dayscore-v9';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './privacidad.html',
+  './unirse.html',
   './icons/libro.jpg',
   './manifest.webmanifest',
   './icons/icon-192.png',

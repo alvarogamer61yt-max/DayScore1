@@ -919,6 +919,24 @@
   const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif';
   let shareState = null;
 
+  // Dentro de la app Android (Capacitor) el navegador no puede descargar ni compartir archivos:
+  // se usan los plugins nativos Filesystem + Share.
+  const nativePlugins = () => {
+    const C = window.Capacitor;
+    return C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.Share && C.Plugins.Filesystem ? C.Plugins : null;
+  };
+  const blobToBase64 = blob => new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1] || '');
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+  async function nativeSendFile(blob, name, title) {
+    const P = nativePlugins();
+    const written = await P.Filesystem.writeFile({ path: name, data: await blobToBase64(blob), directory: 'CACHE' });
+    await P.Share.share({ title, dialogTitle: title, files: [written.uri] });
+  }
+
   function rrect(ctx, x, y, w, h, r) {
     r = Math.min(r, w / 2, h / 2);
     ctx.beginPath();
@@ -1087,7 +1105,7 @@
       if (shareState) URL.revokeObjectURL(shareState.url);
       const file = new File([blob], card.name, { type: 'image/png' });
       shareState = { kind: clubId, back, file, url: URL.createObjectURL(blob) };
-      const canShare = !!(navigator.canShare && navigator.canShare({ files: [file] }));
+      const canShare = !!(nativePlugins() || (navigator.canShare && navigator.canShare({ files: [file] })));
       $('#dialog-body').innerHTML = `
         <div class="dlg-head"><h2>Tu semana en ${esc(club.name)}</h2></div>
         <div class="seg">
@@ -1098,8 +1116,8 @@
         <p class="muted share-note">Formato historia (1080 × 1920). Pulsa Compartir y elige Instagram, o descárgala.</p>
         <div class="dlg-actions">
           <button type="button" class="btn" data-close>Cerrar</button>
-          <button type="button" class="btn ${canShare ? '' : 'dark'}" data-download>Descargar</button>
-          ${canShare ? '<button type="button" class="btn dark" data-share-go>Compartir</button>' : ''}
+          ${nativePlugins() ? '' : `<button type="button" class="btn ${canShare ? '' : 'dark'}" data-download>Descargar</button>`}
+          ${canShare ? `<button type="button" class="btn dark" data-share-go>${nativePlugins() ? 'Compartir o guardar' : 'Compartir'}</button>` : ''}
         </div>`;
       openDialog();
     }, 'image/png');
@@ -1107,6 +1125,7 @@
 
   function downloadShare() {
     if (!shareState) return;
+    if (nativePlugins()) { nativeShare(); return; }
     const a = document.createElement('a');
     a.href = shareState.url;
     a.download = shareState.file.name;
@@ -1118,6 +1137,11 @@
 
   async function nativeShare() {
     if (!shareState) return;
+    if (nativePlugins()) {
+      try { await nativeSendFile(shareState.file, shareState.file.name, 'Mi semana en DayScore'); }
+      catch (err) { if (!/cancel/i.test(String(err && (err.message || err)))) toast('No se ha podido compartir la imagen'); }
+      return;
+    }
     try {
       await navigator.share({ files: [shareState.file], title: 'Mi semana en DayScore' });
     } catch (err) {
@@ -1411,8 +1435,10 @@
     toast('Te has unido al club ✓');
   }
 
+  const JOIN_PAGE = 'https://alvarogamer61yt-max.github.io/DayScore1/dayscore/www/unirse.html';
   function inviteText(c) {
-    return `Únete a mi club «${c.name}» en DayScore. Abre Clubes → Unirme con código y pega esto:\n${encodeInvite(c)}`;
+    const code = encodeInvite(c);
+    return `Únete a mi club «${c.name}» en DayScore 👇\n${JOIN_PAGE}#${code}\n\nSi el enlace no abre la app, copia este código en Clubes → Unirme con código:\n${code}`;
   }
   function openInvite(id) {
     const c = Store.club(id);
@@ -1420,7 +1446,7 @@
     $('#dialog-body').innerHTML = `
       <div class="dlg-head"><h2>Invitar a «${esc(c.name)}»</h2></div>
       <p class="muted small">Envía este código a quien quieras. Al pegarlo en su DayScore tendrá el mismo contador. No se comparte ningún dato tuyo.</p>
-      <textarea id="invite-code" rows="4" readonly spellcheck="false">${esc(inviteText(c))}</textarea>
+      <textarea id="invite-code" rows="8" readonly spellcheck="false">${esc(inviteText(c))}</textarea>
       <div class="dlg-actions">
         <button type="button" class="btn" data-close>Cerrar</button>
         <button type="button" class="btn ${navigator.share ? '' : 'dark'}" data-copy-code>Copiar</button>
@@ -1487,6 +1513,14 @@
   $('#export-btn').addEventListener('click', () => {
     const payload = { app: 'DayScore', version: 2, exportedAt: new Date().toISOString(), clubs: Store.clubs, days: Store.days, goals: Store.goals };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    if (nativePlugins()) {
+      const P = nativePlugins();
+      const name = `dayscore-copia-${todayStr()}.json`;
+      P.Filesystem.writeFile({ path: name, data: JSON.stringify(payload, null, 2), directory: 'CACHE', encoding: 'utf8' })
+        .then(w => P.Share.share({ title: 'Copia de seguridad de DayScore', dialogTitle: 'Guardar copia de seguridad', files: [w.uri] }))
+        .catch(err => { if (!/cancel/i.test(String(err && (err.message || err)))) toast('No se ha podido exportar la copia'); });
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -1589,6 +1623,19 @@
   window.addEventListener('hashchange', route);
   route();
   Ads.init();
+  // Invitaciones: enlace dayscore://unirse?code=DS1.… (app) o #unirse=DS1.… (web)
+  function handleDeepLink(raw) {
+    const m = String(raw || '').match(/DS1\.[A-Za-z0-9_-]+/);
+    if (!m) return;
+    location.hash = '#clubes';
+    setTimeout(() => { openJoinForm(); $('#join-code').value = m[0]; previewJoin(); }, 150);
+  }
+  if (/^#unirse=/.test(location.hash)) handleDeepLink(location.hash);
+  const NP = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? window.Capacitor.Plugins : null;
+  if (NP && NP.App) {
+    NP.App.addListener('appUrlOpen', e => handleDeepLink(e.url));
+    NP.App.getLaunchUrl().then(r => { if (r && r.url) handleDeepLink(r.url); }).catch(() => {});
+  }
   if (Store.migrated) toast('Tus contadores ahora son clubes: Deporte, Lectura y Dinero ✓');
 
   // Si la app se queda abierta y cambia el día, actualiza la fecha de hoy.

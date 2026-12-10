@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07070f">
+  <title>Invitación a un club · DayScore</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    .join-page { max-width: 520px; margin: 0 auto; padding: 36px 16px 60px; text-align: center; }
+    .join-page img { width: 96px; height: 96px; border-radius: 24px; box-shadow: 0 0 40px rgba(0,240,255,.4); }
+    .join-page h1 { margin: 18px 0 6px; }
+    .join-club { font-size: 1.4rem; font-weight: 700; margin: 10px 0 4px; color: var(--accent); overflow-wrap: anywhere; }
+    .join-page .btn { display: flex; align-items: center; justify-content: center; min-height: 48px; width: 100%; margin: 12px 0 0; text-align: center; text-decoration: none; box-sizing: border-box; }
+    .join-page code { display: block; margin: 14px 0 0; padding: 12px; background: #0c0c18; border: 1px solid var(--line); border-radius: 12px; font-size: .75rem; word-break: break-all; user-select: all; }
+  </style>
+</head>
+<body>
+<main class="join-page">
+  <img src="icons/icon-192.png" alt="DayScore">
+  <h1>Te han invitado a un club</h1>
+  <p class="join-club" id="club-name"></p>
+  <p class="muted" id="club-info"></p>
+  <div id="ok" hidden>
+    <a class="btn dark-btn" id="open-app" href="#">Abrir en DayScore</a>
+    <a class="btn" href="https://play.google.com/store/apps/details?id=com.dayscore.app">Instalar DayScore (Google Play)</a>
+    <a class="btn" id="open-web" href="#">Usar la versión web</a>
+    <p class="muted small">Si el botón no abre la app, copia este código y pégalo en DayScore → Clubes → Unirme con código:</p>
+    <code id="code"></code>
+    <button type="button" class="btn" id="copy">Copiar código</button>
+  </div>
+  <p id="bad" class="muted" hidden>Este enlace no es válido. Pide a quien te invitó que lo envíe otra vez.</p>
+</main>
+<script>
+(function () {
+  var raw = decodeURIComponent((location.hash || '').replace(/^#(unirse=)?/, ''));
+  var m = /^DS1\.[A-Za-z0-9_-]{1,2000}$/.exec(raw);
+  if (!m) { document.getElementById('bad').hidden = false; return; }
+  var code = m[0], name = '', info = '';
+  try {
+    var b = code.slice(4).replace(/-/g, '+').replace(/_/g, '/');
+    while (b.length % 4) b += '=';
+    var o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b), function (c) { return c.charCodeAt(0); })));
+    name = String(o.n || '').replace(/[<>]/g, '').slice(0, 30);
+    info = 'Unidad: ' + String(o.u || '').replace(/[<>]/g, '').slice(0, 8) + ' · ' + (o.m === 'media' ? 'media por día' : 'suma');
+  } catch (e) {}
+  document.getElementById('club-name').textContent = name ? '«' + name + '»' : '';
+  document.getElementById('club-info').textContent = info;
+  document.getElementById('ok').hidden = false;
+  document.getElementById('open-app').href = 'dayscore://unirse?code=' + encodeURIComponent(code);
+  document.getElementById('open-web').href = 'index.html#unirse=' + code;
+  document.getElementById('code').textContent = code;
+  document.getElementById('copy').addEventListener('click', function () {
+    var done = function () { document.getElementById('copy').textContent = 'Copiado ✓'; };
+    if (navigator.clipboard) navigator.clipboard.writeText(code).then(done, function () {});
+  });
+})();
+</script>
+</body>
+</html>
